@@ -216,3 +216,28 @@ def parse_gebiet(seite: str, quell_name: str) -> dict:
         loipen.append(loipe)
 
     return {"stamm": stamm, "meldung": meldung, "loipen": loipen}
+
+
+_RE_KUERZEL = re.compile(r"^(?:Nr\.?\s*\d+\s+|[A-Z]{1,2}\d{0,2}\s+(?=[A-ZÄÖÜ]))")
+_UNSPEZIFISCH = ("ortsmitte", "ortszentrum", "dorfmitte", "zentrum", "ortskern", "siehe")
+
+
+def loipen_name(roh: str) -> str:
+    """Kürzel wie 'N2 ', 'A ', 'Nr. 1 ' vorne entfernen."""
+    return _RE_KUERZEL.sub("", roh or "").strip() or (roh or "").strip()
+
+
+def startpunkt_suchbegriffe(startpunkt: str | None) -> list[str]:
+    """Aus 'P Alpspitzbahn, P Reichenbachstr' brauchbare Suchbegriffe machen.
+
+    Unspezifische Angaben ('P Ortsmitte') liefern eine leere Liste.
+    """
+    if not startpunkt:
+        return []
+    begriffe = []
+    for teil in startpunkt.split(","):
+        t = re.sub(r"^\s*(P\.?|Parkplatz|Parkpl\.|PP)\s+", "", teil.strip(), flags=re.I).strip(" .-")
+        if len(t) < 3 or any(u in t.lower() for u in _UNSPEZIFISCH):
+            continue
+        begriffe.append(t)
+    return begriffe[:2]

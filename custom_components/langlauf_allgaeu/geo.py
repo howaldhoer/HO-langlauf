@@ -103,3 +103,81 @@ def ordne_wege_zu(
             if d < best_d:
                 bestes, best_d = k, d
         weg["gb"] = bestes
+
+
+# ---------------------------------------------------------------- Loipen-Abgleich
+_UMLAUTE = (("ä", "ae"), ("ö", "oe"), ("ü", "ue"), ("ß", "ss"))
+_STOPP = {
+    "loipe", "loipen", "runde", "rundkurs", "rundloipe", "verbindungsloipe", "verbindung",
+    "dorfloipe", "nach", "und", "ueber", "von", "vom", "zum", "zur", "der", "die", "das",
+    "dem", "den", "am", "im", "an", "bei", "grosse", "kleine", "gross", "klein", "skating",
+    "klassisch", "classic", "rund", "um", "mit", "st", "sankt", "ab", "bis",
+}
+
+
+def normiere(text: str | None) -> str:
+    import re as _re
+
+    t = (text or "").lower()
+    for a, b in _UMLAUTE:
+        t = t.replace(a, b)
+    return _re.sub(r"[^a-z0-9]+", " ", t).strip()
+
+
+def woerter(text: str | None) -> list[str]:
+    return [w for w in normiere(text).split() if len(w) >= 3 and w not in _STOPP and not w.isdigit()]
+
+
+def _passt(a: str, b: str) -> bool:
+    if a == b:
+        return True
+    n = 6 if min(len(a), len(b)) >= 6 else min(len(a), len(b))
+    return n >= 5 and a[:n] == b[:n]
+
+
+def namens_aehnlichkeit(loipen_name: str, osm_name: str | None) -> float:
+    """Anteil der Loipen-Wörter, die im OSM-Namen vorkommen (0..1)."""
+    lw = woerter(loipen_name)
+    ow = woerter(osm_name)
+    if not lw or not ow:
+        return 0.0
+    treffer = sum(1 for w in lw if any(_passt(w, o) for o in ow))
+    return treffer / len(lw)
+
+
+def loipen_abgleichen(loipen: list[dict], wege: list[dict], max_km: float = 12.0) -> dict[str, list[int]]:
+    """OSM-Abschnitte per Namensähnlichkeit einer Loipe zuordnen.
+
+    loipen: [{"id", "name", "lat", "lon"}] – lat/lon = Bezugspunkt (Start oder Gebiet).
+    Setzt weg["lp"] auf die beste Loipe (Ähnlichkeit >= 0.5) und gibt
+    {loipe_id: [indizes der wege]} zurück.
+    """
+    ergebnis: dict[str, list[int]] = {}
+    for i, weg in enumerate(wege):
+        weg.pop("lp", None)
+        if not weg.get("n"):
+            continue
+        mitte = weg["c"][len(weg["c"]) // 2]
+        bestes, best_s = None, 0.49
+        for lp in loipen:
+            if lp.get("lat") is None:
+                continue
+            if entfernung_km(mitte[0], mitte[1], lp["lat"], lp["lon"]) > max_km:
+                continue
+            s = namens_aehnlichkeit(lp["name"], weg["n"])
+            if s > best_s:
+                bestes, best_s = lp["id"], s
+        if bestes:
+            weg["lp"] = bestes
+            ergebnis.setdefault(bestes, []).append(i)
+    return ergebnis
+
+
+def naechster_endpunkt(wege: list[dict], indizes: list[int], lat: float, lon: float) -> list[float] | None:
+    best, best_d = None, 1e9
+    for i in indizes:
+        for p in (wege[i]["c"][0], wege[i]["c"][-1]):
+            d = entfernung_km(lat, lon, p[0], p[1])
+            if d < best_d:
+                best, best_d = p, d
+    return best

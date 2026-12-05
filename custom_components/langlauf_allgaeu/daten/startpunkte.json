@@ -1,0 +1,3 @@
+{
+  "_hinweis": "Recherchierte Startpunkte/Namen je Loipe. Schlüssel = Loipen-ID (gebiet__name). Felder: ort, name, lat, lon, quelle. Hat Vorrang vor automatischer Verortung."
+}

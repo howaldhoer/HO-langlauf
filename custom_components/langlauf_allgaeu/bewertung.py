@@ -54,3 +54,20 @@ def status(meldung: dict | None, jetzt: datetime) -> dict:
     else:
         st = ST_NICHT
     return {"status": st, "frische": stufe, "alter_h": alter_h}
+
+
+def loipen_status(loipe: dict, gebiet_status: dict) -> str:
+    """Status einer einzelnen Loipe aus Loipen-Flags und Frische der Gebietsmeldung."""
+    if gebiet_status["frische"] == "keine":
+        return ST_KEINE
+    if gebiet_status["frische"] == "veraltet":
+        # alte "gespurt"-Angaben sind nicht mehr belastbar
+        return ST_UNBEKANNT
+    sk, kl = loipe.get("skating_gespurt"), loipe.get("klassisch_gespurt")
+    if sk is True:
+        return ST_SKATING
+    if kl is True:
+        return ST_KLASSISCH
+    if sk is False or kl is False:
+        return ST_NICHT
+    return ST_UNBEKANNT

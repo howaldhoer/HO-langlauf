@@ -61,8 +61,13 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
     async def _favorit(call: ServiceCall) -> None:
         coordinator = _coordinator()
         gebiet = call.data["gebiet"]
-        if gebiet not in coordinator.daten["gebiete"]:
-            raise ServiceValidationError(f"Unbekanntes Gebiet: {gebiet}")
+        loipen_ids = {
+            coordinator.loipen_id(g, l)
+            for g, liste in coordinator.daten["loipen"].items()
+            for l in liste
+        }
+        if gebiet not in coordinator.daten["gebiete"] and gebiet not in loipen_ids:
+            raise ServiceValidationError(f"Unbekanntes Gebiet bzw. unbekannte Loipe: {gebiet}")
         await coordinator.async_favorit_setzen(gebiet, call.data["favorit"])
 
     hass.services.async_register(DOMAIN, "aktualisieren", _aktualisieren)
@@ -101,6 +106,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: LanglaufConfigEntry) -> 
             await coordinator.async_status_aktualisieren()
         if coordinator.geometrie_faellig():
             await coordinator.async_geometrie_aktualisieren()
+        await coordinator.async_startpunkte()
 
     entry.async_create_background_task(hass, _start(), f"{DOMAIN}_start")
     return True

@@ -17,6 +17,7 @@ from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.helpers.storage import Store
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator
 from homeassistant.util import dt as dt_util
+from pathlib import Path
 
 from . import bewertung, geo
 from .const import (
@@ -41,13 +42,24 @@ from .quellen import loipen_allgaeu as la
 _LOGGER = logging.getLogger(__name__)
 
 QUELLE_LA = "loipen_allgaeu"
+GENAUIGKEIT_TEXT = {
+    "recherchiert": "Startpunkt recherchiert",
+    "startpunkt": "Startpunkt aus Loipenbeschreibung verortet (OSM/Nominatim)",
+    "strecke": "Streckenende aus OpenStreetMap (Namensabgleich)",
+    "ortsmitte": "Startpunkt unbekannt – Ortsmitte (ungefähr)",
+}
+STARTPUNKT_VERSION = 1
+
 QUELLEN_INFO = {
     QUELLE_LA: {"name": "loipen-allgaeu.de", "url": LA_BASE},
 }
 
 
 def _leer() -> dict[str, Any]:
-    return {"gebiete": {}, "loipen": {}, "meldungen": {}, "favoriten": [], "quellen": {}}
+    return {
+        "gebiete": {}, "loipen": {}, "meldungen": {}, "favoriten": [], "quellen": {},
+        "startpunkte": {},
+    }
 
 
 class LanglaufCoordinator(DataUpdateCoordinator[dict[str, Any]]):
@@ -63,7 +75,10 @@ class LanglaufCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         self.verlauf: dict[str, Any] = {"tage": {}}
         self._lock = asyncio.Lock()
         self._geo_lock = asyncio.Lock()
+        self._sp_lock = asyncio.Lock()
         self.laeuft = False
+        self.korrekturen: dict[str, dict] = {}
+        self.verortung: dict[str, dict] = {}
 
     # ------------------------------------------------------------------ Laden
     async def async_laden(self) -> None:
@@ -72,7 +87,19 @@ class LanglaufCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             self.daten.setdefault(key, wert)
         self.geometrie = (await self._geo_store.async_load()) or self.geometrie
         self.verlauf = (await self._verlauf_store.async_load()) or self.verlauf
+        self.korrekturen = await self.hass.async_add_executor_job(self._korrekturen_lesen)
+        await self._verorten()
         self.async_set_updated_data(self.daten)
+
+    @staticmethod
+    def _korrekturen_lesen() -> dict[str, dict]:
+        datei = Path(__file__).parent / "daten" / "startpunkte.json"
+        try:
+            roh = json.loads(datei.read_text(encoding="utf-8"))
+        except (OSError, ValueError) as err:
+            _LOGGER.warning("startpunkte.json nicht lesbar: %s", err)
+            return {}
+        return {k: v for k, v in roh.items() if not k.startswith("_")}
 
     def _jetzt_lokal(self) -> datetime:
         return dt_util.now().replace(tzinfo=None)
@@ -141,6 +168,18 @@ class LanglaufCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             self._verlauf_schreiben()
             await self._store.async_save(self.daten)
             await self._verlauf_store.async_save(self.verlauf)
+            self.async_set_updated_data(self.daten)
+
+        await self.async_startpunkte()
+
+    async def async_startpunkte(self) -> None:
+        """Einmalig je Loipe: Startpunkt verorten (danach nur bei geänderter Beschreibung)."""
+        if self._sp_lock.locked():
+            return
+        async with self._sp_lock:
+            if await self._startpunkte_ermitteln():
+                await self._store.async_save(self.daten)
+            await self._verorten()
             self.async_set_updated_data(self.daten)
 
     async def _gebiet_abrufen(self, name: str) -> None:
@@ -255,6 +294,7 @@ class LanglaufCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                             "wege": wege,
                         }
                         self.zuordnung_aktualisieren()
+                        await self._verorten()
                         await self._geo_store.async_save(self.geometrie)
                         osm.update(
                             {
@@ -275,6 +315,127 @@ class LanglaufCoordinator(DataUpdateCoordinator[dict[str, Any]]):
 
     def zuordnung_aktualisieren(self) -> None:
         geo.ordne_wege_zu(self.geometrie.get("wege", []), self.daten["gebiete"])
+
+    # ------------------------------------------------------- Loipen-Startpunkte
+    @staticmethod
+    def loipen_id(gebiet: str, loipe: dict) -> str:
+        return f"{gebiet}__{la.slug(loipe['name'])}"
+
+    async def _nominatim(self, abfrage: str, lat: float, lon: float) -> dict | None:
+        roh = await self._hole(
+            NOMINATIM_URL,
+            params={
+                "q": abfrage,
+                "format": "jsonv2",
+                "limit": "1",
+                "addressdetails": "1",
+                "countrycodes": "de,at",
+                "viewbox": f"{lon - 0.15},{lat + 0.1},{lon + 0.15},{lat - 0.1}",
+                "bounded": "1",
+            },
+        )
+        treffer = json.loads(roh)
+        return treffer[0] if treffer else None
+
+    @staticmethod
+    def _ort_aus_adresse(adresse: dict) -> str | None:
+        for feld in ("village", "town", "city", "municipality", "hamlet"):
+            if adresse.get(feld):
+                return adresse[feld].split(" (")[0].strip()
+        return None
+
+    async def _startpunkte_ermitteln(self) -> int:
+        """Startpunkt-Texte der Loipen über Nominatim verorten (höchstens 1 Abfrage/s)."""
+        neu = 0
+        for nr, (gkey, gebiet) in enumerate(list(self.daten["gebiete"].items())):
+            if nr and nr % 8 == 0 and neu:
+                # Zwischenstand sichern und anzeigen (erster Lauf dauert länger)
+                await self._store.async_save(self.daten)
+                await self._verorten()
+                self.async_set_updated_data(self.daten)
+            if gebiet.get("lat") is None:
+                continue
+            geo_name = GEO_ABFRAGE.get(gebiet["quell_name"], gebiet["quell_name"])
+            for loipe in self.daten["loipen"].get(gkey, []):
+                lid = self.loipen_id(gkey, loipe)
+                alt = self.daten["startpunkte"].get(lid)
+                if alt and alt.get("text") == loipe.get("startpunkt") and alt.get("v") == STARTPUNKT_VERSION:
+                    continue
+                eintrag = {"text": loipe.get("startpunkt"), "v": STARTPUNKT_VERSION, "lat": None, "lon": None}
+                for begriff in la.startpunkt_suchbegriffe(loipe.get("startpunkt")):
+                    for abfrage in (f"{begriff}, {geo_name}", begriff):
+                        try:
+                            treffer = await self._nominatim(abfrage, gebiet["lat"], gebiet["lon"])
+                        except Exception as err:  # noqa: BLE001
+                            _LOGGER.debug("Nominatim %s: %s", abfrage, err)
+                            treffer = None
+                        await asyncio.sleep(1.1)
+                        if not treffer:
+                            continue
+                        lat, lon = float(treffer["lat"]), float(treffer["lon"])
+                        if geo.entfernung_km(lat, lon, gebiet["lat"], gebiet["lon"]) > 15:
+                            continue
+                        eintrag.update(
+                            {
+                                "lat": round(lat, 5),
+                                "lon": round(lon, 5),
+                                "ort": self._ort_aus_adresse(treffer.get("address", {})),
+                                "suchbegriff": abfrage,
+                                "treffer": treffer.get("display_name", "")[:120],
+                            }
+                        )
+                        break
+                    if eintrag["lat"] is not None:
+                        break
+                self.daten["startpunkte"][lid] = eintrag
+                neu += 1
+        if neu:
+            _LOGGER.info("%s Loipen-Startpunkte verortet", neu)
+        return neu
+
+    async def _verorten(self) -> None:
+        """Endgültigen Startpunkt, Ort und Anzeigenamen jeder Loipe bestimmen."""
+        bezug = []
+        for gkey, gebiet in self.daten["gebiete"].items():
+            for loipe in self.daten["loipen"].get(gkey, []):
+                lid = self.loipen_id(gkey, loipe)
+                sp = self.daten["startpunkte"].get(lid) or {}
+                lat = sp.get("lat") if sp.get("lat") is not None else gebiet.get("lat")
+                lon = sp.get("lon") if sp.get("lon") is not None else gebiet.get("lon")
+                bezug.append({"id": lid, "name": la.loipen_name(loipe["name"]), "lat": lat, "lon": lon})
+        wege = self.geometrie.get("wege", [])
+        zuordnung = await self.hass.async_add_executor_job(geo.loipen_abgleichen, bezug, wege)
+
+        verortung: dict[str, dict] = {}
+        for gkey, gebiet in self.daten["gebiete"].items():
+            for loipe in self.daten["loipen"].get(gkey, []):
+                lid = self.loipen_id(gkey, loipe)
+                k = self.korrekturen.get(lid, {})
+                sp = self.daten["startpunkte"].get(lid) or {}
+                name = k.get("name") or la.loipen_name(loipe["name"])
+                ort = k.get("ort") or sp.get("ort") or gebiet["name"]
+                if k.get("lat") is not None:
+                    lat, lon, genau = k["lat"], k["lon"], "recherchiert"
+                elif sp.get("lat") is not None:
+                    lat, lon, genau = sp["lat"], sp["lon"], "startpunkt"
+                elif lid in zuordnung and gebiet.get("lat") is not None:
+                    p = geo.naechster_endpunkt(wege, zuordnung[lid], gebiet["lat"], gebiet["lon"])
+                    lat, lon, genau = p[0], p[1], "strecke"
+                else:
+                    lat, lon, genau = gebiet.get("lat"), gebiet.get("lon"), "ortsmitte"
+                titel = name if geo.normiere(ort) in geo.normiere(name) else f"{ort} · {name}"
+                verortung[lid] = {
+                    "lat": lat,
+                    "lon": lon,
+                    "genau": genau,
+                    "ort": ort,
+                    "name": name,
+                    "titel": titel,
+                    "wege": len(zuordnung.get(lid, [])),
+                    "quelle": k.get("quelle") or sp.get("treffer"),
+                }
+        self.verortung = verortung
+        await self._geo_store.async_save(self.geometrie)
 
     # ------------------------------------------------------------- Favoriten
     async def async_favorit_setzen(self, key: str, favorit: bool) -> None:
@@ -326,7 +487,6 @@ class LanglaufCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 "alter_h": round(st["alter_h"], 1) if st["alter_h"] is not None else None,
                 "meldung": {k: v for k, v in m.items()},
                 "quelle": QUELLEN_INFO.get(st["quelle"]) if st["quelle"] else None,
-                "loipen": self.daten["loipen"].get(key, []),
                 "favorit": key in self.daten["favoriten"],
                 "skating_km_gesamt": round(
                     sum((l.get("skating_km") or 0) for l in self.daten["loipen"].get(key, [])), 2
@@ -335,9 +495,40 @@ class LanglaufCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                     sum((l.get("klassisch_km") or 0) for l in self.daten["loipen"].get(key, [])), 2
                 ),
             }
+        heim = (self.hass.config.latitude, self.hass.config.longitude)
+        loipen = []
+        for key, g in self.daten["gebiete"].items():
+            st = self.gebiet_status(key)
+            for loipe in self.daten["loipen"].get(key, []):
+                lid = self.loipen_id(key, loipe)
+                v = self.verortung.get(lid, {})
+                lst = bewertung.loipen_status(loipe, st)
+                loipen.append(
+                    {
+                        **loipe,
+                        "id": lid,
+                        "favorit": lid in self.daten["favoriten"],
+                        "gebiet": key,
+                        "titel": v.get("titel") or loipe["name"],
+                        "ort": v.get("ort") or g["name"],
+                        "kurzname": v.get("name") or loipe["name"],
+                        "lat": v.get("lat"),
+                        "lon": v.get("lon"),
+                        "genau": v.get("genau", "ortsmitte"),
+                        "genau_text": GENAUIGKEIT_TEXT[v.get("genau", "ortsmitte")],
+                        "verortung_quelle": v.get("quelle"),
+                        "osm_abschnitte": v.get("wege", 0),
+                        "entfernung_km": round(geo.entfernung_km(heim[0], heim[1], v["lat"], v["lon"]), 1)
+                        if v.get("lat") is not None
+                        else None,
+                        "status": lst,
+                        "status_text": STATUS_TEXT[lst],
+                    }
+                )
         return {
             "stand": dt_util.utcnow().isoformat(),
             "laeuft": self.laeuft,
+            "loipen": loipen,
             "heim": {"lat": self.hass.config.latitude, "lon": self.hass.config.longitude},
             "gebiete": gebiete,
             "quellen": self.daten["quellen"],

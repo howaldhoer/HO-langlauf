@@ -4,7 +4,7 @@ favorit_setzen:
   fields:
     gebiet:
       required: true
-      example: wiggensbach
+      example: wiggensbach  # oder Loipen-ID, z. B. kempten__durach
       selector:
         text:
     favorit:

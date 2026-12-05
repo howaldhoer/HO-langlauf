@@ -1,6 +1,6 @@
-// Langlauf Allgäu – Kartenkarte für Home Assistant
-// Zeigt Loipenverläufe (OpenStreetMap), Gebietsstatus (loipen-allgaeu.de),
-// Filter, Favoriten und Details. Daten kommen über die angemeldete HA-API.
+// Langlauf Allgäu – Kartenkarte für Home Assistant (v0.2)
+// Ein Punkt je Loipe (Startpunkt), Loipenverläufe aus OpenStreetMap, Status je Loipe,
+// Filter, Favoriten (Gebiete und Loipen) und Detailansichten.
 
 const LEAFLET_JS = "https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.js";
 const LEAFLET_CSS = "https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.css";
@@ -19,7 +19,8 @@ const STATUS_FILTER = [
   ["nicht_gespurt", "Nicht gespurt"],
   ["unbekannt", "Unbekannt / keine Meldung"],
 ];
-const SPEICHER = "langlauf_karte_filter_v1";
+const GENAU_SYMBOL = { recherchiert: "📍", startpunkt: "📍", strecke: "〰️", ortsmitte: "≈" };
+const SPEICHER = "langlauf_karte_filter_v2";
 
 let leafletLaden = null;
 function ladeLeaflet() {
@@ -38,6 +39,7 @@ function ladeLeaflet() {
 const esc = (t) =>
   String(t ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const km = (v) => (v === null || v === undefined ? "–" : `${Number(v).toLocaleString("de-DE", { maximumFractionDigits: 1 })} km`);
+const gruppe = (st) => (st === "keine_meldung" ? "unbekannt" : st);
 
 function alterText(h) {
   if (h === null || h === undefined) return "keine Meldung";
@@ -47,22 +49,17 @@ function alterText(h) {
 }
 function datumText(iso) {
   if (!iso) return "–";
-  const d = new Date(iso);
-  return d.toLocaleString("de-DE", { day: "2-digit", month: "2-digit", year: "numeric", hour: "2-digit", minute: "2-digit" });
+  return new Date(iso).toLocaleString("de-DE", { day: "2-digit", month: "2-digit", year: "numeric", hour: "2-digit", minute: "2-digit" });
 }
-function gruppe(st) {
-  return st === "keine_meldung" ? "unbekannt" : st;
-}
+const gespurtSymbol = (v) => (v === true ? "✅" : v === false ? "❌" : "❔");
 
 class LanglaufKarteCard extends HTMLElement {
   setConfig(config) {
     this._config = { hoehe: "calc(100vh - 120px)", ...config };
   }
-
   getCardSize() {
     return 12;
   }
-
   set hass(hass) {
     this._hass = hass;
     if (!this._gestartet) {
@@ -70,19 +67,17 @@ class LanglaufKarteCard extends HTMLElement {
       this._aufbauen();
     }
   }
-
   connectedCallback() {
     if (this._karte) setTimeout(() => this._karte.invalidateSize(), 50);
     if (this._gestartet && !this._timer) this._timer = setInterval(() => this._ladeDaten(), 5 * 60 * 1000);
   }
-
   disconnectedCallback() {
     clearInterval(this._timer);
     this._timer = null;
   }
 
   _filterLaden() {
-    const standard = { status: ["skating_gespurt", "nur_klassisch", "nicht_gespurt", "unbekannt"], fav: false, maxKm: 0, nurSkating: false };
+    const standard = { status: STATUS_FILTER.map(([k]) => k), fav: false, maxKm: 0, nurSkating: false };
     try {
       return { ...standard, ...(JSON.parse(localStorage.getItem(SPEICHER)) || {}) };
     } catch (e) {
@@ -99,7 +94,8 @@ class LanglaufKarteCard extends HTMLElement {
 
   async _aufbauen() {
     this._filter = this._filterLaden();
-    this._auswahl = null;
+    this._ansicht = { art: "liste" };
+    this._offen = new Set();
     const root = this.attachShadow({ mode: "open" });
     root.innerHTML = `
       <link rel="stylesheet" href="${LEAFLET_CSS}">
@@ -115,25 +111,31 @@ class LanglaufKarteCard extends HTMLElement {
         select, button.knopf { font:inherit; font-size:.82em; border:1px solid var(--divider-color); border-radius:14px; padding:3px 8px; background:var(--card-background-color); color:var(--primary-text-color); cursor:pointer; }
         .inhalt { flex:1; display:flex; min-height:0; }
         #karte { flex:1; min-width:0; }
-        .seite { width:360px; overflow:auto; border-left:1px solid var(--divider-color); }
+        .seite { width:380px; overflow:auto; border-left:1px solid var(--divider-color); }
         @media (max-width: 800px) { .inhalt { flex-direction:column; } #karte { flex:none; height:55%; } .seite { width:auto; border-left:none; border-top:1px solid var(--divider-color); flex:1; } }
-        .zeile { padding:8px 10px; border-bottom:1px solid var(--divider-color); cursor:pointer; display:flex; gap:8px; align-items:flex-start; }
+        .gebiet { padding:7px 10px; background:var(--secondary-background-color); border-bottom:1px solid var(--divider-color); display:flex; gap:8px; align-items:center; cursor:pointer; position:sticky; top:0; z-index:1; }
+        .gebiet .name { font-weight:600; flex:1; }
+        .zeile { padding:6px 10px 6px 24px; border-bottom:1px solid var(--divider-color); cursor:pointer; display:flex; gap:8px; align-items:flex-start; }
         .zeile:hover { background:var(--secondary-background-color); }
         .zeile .name { font-weight:500; }
         .klein { font-size:.8em; color:var(--secondary-text-color); }
         .badge { display:inline-block; font-size:.72em; padding:1px 7px; border-radius:9px; color:#fff; white-space:nowrap; }
-        .stern { cursor:pointer; font-size:1.2em; line-height:1; color:var(--secondary-text-color); }
+        .stern { cursor:pointer; font-size:1.15em; line-height:1; color:var(--secondary-text-color); }
         .stern.an { color:#f4b400; }
+        .pfeil { font-size:.8em; color:var(--secondary-text-color); width:12px; }
         .detail { padding:10px 12px; }
-        .detail h2 { margin:4px 0 6px; font-size:1.2em; display:flex; gap:8px; align-items:center; }
+        .detail h2 { margin:6px 0; font-size:1.15em; display:flex; gap:8px; align-items:center; }
         .raster { display:grid; grid-template-columns: auto 1fr; gap:3px 10px; font-size:.88em; margin:8px 0; }
         .raster b { font-weight:500; color:var(--secondary-text-color); }
         table { width:100%; border-collapse:collapse; font-size:.8em; margin-top:6px; }
         th, td { text-align:left; padding:4px 3px; border-bottom:1px solid var(--divider-color); vertical-align:top; }
+        tr.klick { cursor:pointer; }
+        tr.klick:hover { background:var(--secondary-background-color); }
         .hinweis { font-size:.75em; color:var(--secondary-text-color); margin-top:10px; line-height:1.4; }
         a { color:var(--primary-color); }
         .legende { background:rgba(255,255,255,.92); color:#222; padding:6px 8px; border-radius:6px; font-size:12px; line-height:1.5; box-shadow:0 1px 4px rgba(0,0,0,.3); }
         .legende i { display:inline-block; width:18px; height:0; border-top:4px solid; vertical-align:middle; margin-right:5px; }
+        .legende s { display:inline-block; width:10px; height:10px; border-radius:50%; vertical-align:middle; margin:0 8px 0 4px; text-decoration:none; }
         .fehler { padding:16px; color:var(--error-color); }
         .leer { padding:16px; color:var(--secondary-text-color); }
       </style>
@@ -152,10 +154,8 @@ class LanglaufKarteCard extends HTMLElement {
     this._root = root;
     root.getElementById("aktualisieren").addEventListener("click", () => this._abrufen());
     this._filterZeichnen();
-
     try {
-      const L = await ladeLeaflet();
-      this._L = L;
+      this._L = await ladeLeaflet();
       this._karteAnlegen();
       await this._ladeDaten();
       this._ladeGeometrie();
@@ -168,14 +168,20 @@ class LanglaufKarteCard extends HTMLElement {
   _karteAnlegen() {
     const L = this._L;
     const el = this._root.getElementById("karte");
-    this._karte = L.map(el, { preferCanvas: true, zoomControl: true }).setView([47.65, 10.35], 9);
+    this._karte = L.map(el, { zoomControl: true }).setView([47.65, 10.35], 9);
+    // Linien auf Canvas (schnell), Punkte als SVG in einer eigenen Ebene darüber (klickbar)
+    this._karte.createPane("loipenpunkte").style.zIndex = 650;
+    this._linienRenderer = L.canvas({ padding: 0.3, tolerance: 4 });
+    this._punktRenderer = L.svg({ pane: "loipenpunkte" });
     L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
       maxZoom: 18,
       referrerPolicy: "strict-origin-when-cross-origin",
-      attribution: '&copy; <a href="https://www.openstreetmap.org/copyright" target="_blank">OpenStreetMap</a>-Mitwirkende · Status: <a href="http://www.loipen-allgaeu.de/" target="_blank">loipen-allgaeu.de</a>',
+      attribution:
+        '&copy; <a href="https://www.openstreetmap.org/copyright" target="_blank">OpenStreetMap</a>-Mitwirkende · Status: <a href="http://www.loipen-allgaeu.de/" target="_blank">loipen-allgaeu.de</a>',
     }).addTo(this._karte);
     this._wegeEbene = L.layerGroup().addTo(this._karte);
     this._punktEbene = L.layerGroup().addTo(this._karte);
+    this._hervorEbene = L.layerGroup().addTo(this._karte);
     const legende = L.control({ position: "bottomleft" });
     legende.onAdd = () => {
       const d = L.DomUtil.create("div", "legende");
@@ -185,7 +191,8 @@ class LanglaufKarteCard extends HTMLElement {
         <div><i style="border-color:${FARBE.nicht_gespurt}"></i>Nicht gespurt</div>
         <div><i style="border-color:${FARBE.unbekannt}"></i>Unbekannt / veraltet</div>
         <div><i style="border-color:#555;border-top-style:dashed"></i>Strecke nur klassisch</div>
-        <div style="opacity:.75">Farbe = Gebietsstatus</div>`;
+        <div><s style="background:#555;border:2px solid #fff;box-shadow:0 0 0 1px #555"></s>Startpunkt bekannt</div>
+        <div><s style="background:#fff;border:2px dashed #555"></s>Startpunkt ungefähr</div>`;
       return d;
     };
     legende.addTo(this._karte);
@@ -195,6 +202,8 @@ class LanglaufKarteCard extends HTMLElement {
   async _ladeDaten() {
     try {
       this._daten = await this._hass.callApi("GET", "langlauf_allgaeu/daten");
+      this._loipen = {};
+      for (const l of this._daten.loipen || []) this._loipen[l.id] = l;
       this._standZeigen();
       this._zeichnen();
       if (this._daten.laeuft && !this._nachlade) {
@@ -214,7 +223,7 @@ class LanglaufKarteCard extends HTMLElement {
       this._zeichneWege();
       this._standZeigen();
     } catch (e) {
-      /* Geometrie optional */
+      /* Geometrie ist optional */
     }
   }
 
@@ -229,23 +238,36 @@ class LanglaufKarteCard extends HTMLElement {
     if (!d) return;
     const q = d.quellen?.loipen_allgaeu || {};
     const meldungen = Object.values(d.gebiete).map((g) => g.meldung?.gemeldet_am).filter(Boolean).sort();
-    const neueste = meldungen.length ? datumText(meldungen[meldungen.length - 1]) : "–";
     const teile = [
       d.laeuft ? "⏳ Abruf läuft …" : `Abruf: ${datumText(q.letzter_erfolg)}`,
-      `neueste Meldung: ${neueste}`,
+      `neueste Meldung: ${meldungen.length ? datumText(meldungen[meldungen.length - 1]) : "–"}`,
     ];
+    const ungefaehr = (d.loipen || []).filter((l) => l.genau === "ortsmitte").length;
+    if (ungefaehr) teile.push(`${ungefaehr} Startpunkte noch ungefähr`);
     if (q.fehler) teile.push(`⚠️ ${q.fehler}`);
     if (!this._geometrie?.wege?.length) teile.push("Streckenverläufe werden geladen …");
     this._root.getElementById("stand").textContent = teile.join(" · ");
   }
 
-  _sichtbar(key) {
-    const g = this._daten?.gebiete?.[key];
-    if (!g) return false;
+  // ------------------------------------------------------------------ Filter
+  _loipeSichtbar(l) {
     const f = this._filter;
+    const g = this._daten.gebiete[l.gebiet];
+    if (!f.status.includes(gruppe(l.status))) return false;
+    if (f.fav && !l.favorit && !g?.favorit) return false;
+    if (f.nurSkating && !l.skating_km) return false;
+    if (f.maxKm && (l.entfernung_km == null || l.entfernung_km > f.maxKm)) return false;
+    return true;
+  }
+  _wegSichtbar(w) {
+    const f = this._filter;
+    if (f.nurSkating && !(w.g || "").includes("skating")) return false;
+    if (w.lp && this._loipen[w.lp]) return this._loipeSichtbar(this._loipen[w.lp]);
+    const g = w.gb ? this._daten.gebiete[w.gb] : null;
+    if (!g) return !f.fav && !f.maxKm && f.status.includes("unbekannt");
     if (!f.status.includes(gruppe(g.status))) return false;
     if (f.fav && !g.favorit) return false;
-    if (f.maxKm && (g.entfernung_km === null || g.entfernung_km === undefined || g.entfernung_km > f.maxKm)) return false;
+    if (f.maxKm && (g.entfernung_km == null || g.entfernung_km > f.maxKm)) return false;
     return true;
   }
 
@@ -257,9 +279,9 @@ class LanglaufKarteCard extends HTMLElement {
         ([k, t]) => `<span class="chip ${f.status.includes(k) ? "an" : ""}" data-status="${k}"><span class="punkt" style="background:${FARBE[k]}"></span>${t}</span>`
       ).join("") +
       `<span class="chip ${f.fav ? "an" : ""}" data-fav="1">★ Favoriten</span>
-       <span class="chip ${f.nurSkating ? "an" : ""}" data-skating="1">Nur Skating-Strecken</span>
+       <span class="chip ${f.nurSkating ? "an" : ""}" data-skating="1">Nur Skating</span>
        <select id="maxkm" title="Luftlinie ab Zuhause">
-         ${[0, 20, 30, 45, 60, 80].map((v) => `<option value="${v}" ${f.maxKm === v ? "selected" : ""}>${v ? `≤ ${v} km Luftlinie` : "Alle Entfernungen"}</option>`).join("")}
+         ${[0, 15, 25, 40, 60, 80].map((v) => `<option value="${v}" ${f.maxKm === v ? "selected" : ""}>${v ? `≤ ${v} km Luftlinie` : "Alle Entfernungen"}</option>`).join("")}
        </select>`;
     el.querySelectorAll("[data-status]").forEach((c) =>
       c.addEventListener("click", () => {
@@ -281,36 +303,60 @@ class LanglaufKarteCard extends HTMLElement {
       this._filterGeaendert();
     });
   }
-
   _filterGeaendert() {
     this._filterSpeichern();
     this._filterZeichnen();
     this._zeichnen();
   }
 
+  // ------------------------------------------------------------------ Karte
   _zeichnen() {
     if (!this._daten || !this._karte) return;
     this._zeichnePunkte();
     this._zeichneWege();
-    if (this._auswahl && this._daten.gebiete[this._auswahl]) this._zeigeDetail(this._auswahl);
-    else this._zeigeListe();
+    this._seiteZeichnen();
   }
 
   _zeichnePunkte() {
     const L = this._L;
     this._punktEbene.clearLayers();
-    for (const [key, g] of Object.entries(this._daten.gebiete)) {
-      if (g.lat === undefined || g.lat === null || !this._sichtbar(key)) continue;
-      const m = L.circleMarker([g.lat, g.lon], {
-        radius: g.favorit ? 9 : 7,
-        color: g.favorit ? "#f4b400" : "#fff",
-        weight: g.favorit ? 3 : 2,
-        fillColor: FARBE[g.status],
-        fillOpacity: g.frische === "aktuell" ? 1 : 0.6,
+    // Gleiche Koordinaten leicht auffächern, damit jeder Punkt klickbar bleibt
+    const gruppen = {};
+    for (const l of this._daten.loipen || []) {
+      if (l.lat == null || !this._loipeSichtbar(l)) continue;
+      const k = `${l.lat.toFixed(4)},${l.lon.toFixed(4)}`;
+      (gruppen[k] = gruppen[k] || []).push(l);
+    }
+    for (const liste of Object.values(gruppen)) {
+      liste.forEach((l, i) => {
+        let lat = l.lat,
+          lon = l.lon;
+        if (liste.length > 1) {
+          const w = (2 * Math.PI * i) / liste.length;
+          lat += 0.0012 * Math.sin(w);
+          lon += 0.0018 * Math.cos(w);
+        }
+        const ungefaehr = l.genau === "ortsmitte";
+        const fav = l.favorit || this._daten.gebiete[l.gebiet]?.favorit;
+        const m = L.circleMarker([lat, lon], {
+          renderer: this._punktRenderer,
+          pane: "loipenpunkte",
+          radius: fav ? 8 : 6.5,
+          color: fav ? "#f4b400" : ungefaehr ? FARBE[l.status] : "#fff",
+          weight: fav ? 3 : 2,
+          dashArray: ungefaehr ? "3 3" : null,
+          fillColor: ungefaehr ? "#fff" : FARBE[l.status],
+          fillOpacity: 1,
+        });
+        m.bindTooltip(
+          `<b>${esc(l.titel)}</b><br>${esc(l.status_text)}${l.skating_km ? ` · Skating ${km(l.skating_km)}` : " · nur klassisch"}${
+            ungefaehr ? "<br><i>Startpunkt ungefähr (Ortsmitte)</i>" : ""
+          }`,
+          { direction: "top", offset: [0, -6] }
+        );
+        m.on("click", () => this._zeigeLoipe(l.id, true));
+        m.addTo(this._punktEbene);
       });
-      m.bindTooltip(`${esc(g.name)} – ${esc(g.status_text)}`);
-      m.on("click", () => this._zeigeDetail(key, true));
-      m.addTo(this._punktEbene);
     }
   }
 
@@ -318,62 +364,110 @@ class LanglaufKarteCard extends HTMLElement {
     if (!this._geometrie?.wege || !this._karte || !this._daten) return;
     const L = this._L;
     this._wegeEbene.clearLayers();
-    const renderer = this._renderer || (this._renderer = L.canvas({ padding: 0.3 }));
     for (const w of this._geometrie.wege) {
+      if (!this._wegSichtbar(w)) continue;
+      const loipe = w.lp ? this._loipen[w.lp] : null;
       const g = w.gb ? this._daten.gebiete[w.gb] : null;
-      if (g && !this._sichtbar(w.gb)) continue;
-      if (!g && (this._filter.fav || this._filter.maxKm || !this._filter.status.includes("unbekannt"))) continue;
+      const status = loipe ? loipe.status : g ? g.status : "unbekannt";
+      const frisch = (loipe ? this._daten.gebiete[loipe.gebiet] : g)?.frische === "aktuell";
       const skatingStrecke = (w.g || "").includes("skating");
-      if (this._filter.nurSkating && !skatingStrecke) continue;
-      const nurKlassisch = w.g === "classic";
-      const farbe = g ? FARBE[g.status] : FARBE.unbekannt;
       const linie = L.polyline(w.c, {
-        renderer,
-        color: farbe,
-        weight: skatingStrecke ? 4 : 3,
-        opacity: g ? (g.frische === "aktuell" ? 0.9 : 0.55) : 0.4,
-        dashArray: nurKlassisch ? "6 6" : w.g ? null : "2 6",
+        renderer: this._linienRenderer,
+        color: FARBE[status],
+        weight: loipe ? (skatingStrecke ? 4.5 : 3.5) : skatingStrecke ? 3.5 : 2.5,
+        opacity: frisch ? 0.9 : loipe ? 0.7 : 0.45,
+        dashArray: w.g === "classic" ? "6 6" : w.g ? null : "2 6",
       });
       const technik = w.g ? w.g.replace("classic", "klassisch").replace("+", " + ") : "Technik unbekannt";
-      linie.bindTooltip(`${esc(w.n || "Loipenabschnitt")} · ${esc(technik)}${w.l ? " · beleuchtet" : ""}${g ? ` · ${esc(g.name)}` : ""}`, { sticky: true });
-      if (w.gb) linie.on("click", () => this._zeigeDetail(w.gb, false));
+      const titel = loipe ? loipe.titel : w.n || "Loipenabschnitt";
+      linie.bindTooltip(
+        `<b>${esc(titel)}</b><br>${esc(technik)}${w.l ? " · beleuchtet" : ""}${loipe ? ` · ${esc(loipe.status_text)}` : g ? ` · Gebiet ${esc(g.name)}` : ""}${
+          loipe && w.n && w.n !== loipe.kurzname ? `<br><span style="opacity:.7">OSM: ${esc(w.n)}</span>` : ""
+        }`,
+        { sticky: true }
+      );
+      if (loipe) linie.on("click", () => this._zeigeLoipe(loipe.id, false));
+      else if (w.gb) linie.on("click", () => this._zeigeGebiet(w.gb, false));
       linie.addTo(this._wegeEbene);
     }
   }
 
-  _sortiert() {
-    return Object.entries(this._daten.gebiete)
-      .filter(([k]) => this._sichtbar(k))
-      .sort(([, a], [, b]) =>
-        (RANG[a.status] - RANG[b.status]) ||
-        ((b.meldung?.km_skating_gespurt || 0) - (a.meldung?.km_skating_gespurt || 0)) ||
-        ((a.entfernung_km ?? 999) - (b.entfernung_km ?? 999))
-      );
+  _hervorheben(lid) {
+    const L = this._L;
+    this._hervorEbene.clearLayers();
+    if (!lid || !this._geometrie?.wege) return null;
+    const linien = this._geometrie.wege.filter((w) => w.lp === lid).map((w) => w.c);
+    if (!linien.length) return null;
+    const poly = L.polyline(linien, { renderer: this._linienRenderer, color: "#f4b400", weight: 9, opacity: 0.45, interactive: false });
+    poly.addTo(this._hervorEbene);
+    return poly.getBounds();
+  }
+
+  // ------------------------------------------------------------------ Seitenleiste
+  _seiteZeichnen() {
+    const a = this._ansicht;
+    if (a.art === "loipe" && this._loipen[a.id]) this._zeigeLoipe(a.id, false);
+    else if (a.art === "gebiet" && this._daten.gebiete[a.id]) this._zeigeGebiet(a.id, false);
+    else this._zeigeListe();
   }
 
   _zeigeListe() {
-    this._auswahl = null;
-    const liste = this._sortiert();
+    this._ansicht = { art: "liste" };
+    this._hervorheben(null);
+    const nachGebiet = {};
+    for (const l of this._daten.loipen || []) {
+      if (!this._loipeSichtbar(l)) continue;
+      (nachGebiet[l.gebiet] = nachGebiet[l.gebiet] || []).push(l);
+    }
+    const sortL = (a, b) => RANG[a.status] - RANG[b.status] || (a.entfernung_km ?? 999) - (b.entfernung_km ?? 999);
+    const gebiete = Object.entries(nachGebiet)
+      .map(([k, liste]) => [k, liste.sort(sortL)])
+      .sort(([ka, a], [kb, b]) => {
+        const fa = this._daten.gebiete[ka]?.favorit ? 0 : 1,
+          fb = this._daten.gebiete[kb]?.favorit ? 0 : 1;
+        return fa - fb || sortL(a[0], b[0]);
+      });
     const el = this._root.getElementById("seite");
-    if (!liste.length) {
-      el.innerHTML = `<div class="leer">Keine Gebiete für diese Filter.</div>`;
+    if (!gebiete.length) {
+      el.innerHTML = `<div class="leer">Keine Loipen für diese Filter.</div>`;
       return;
     }
-    el.innerHTML = liste
-      .map(([key, g]) => {
-        const m = g.meldung || {};
-        return `<div class="zeile" data-key="${esc(key)}">
-          <span class="stern ${g.favorit ? "an" : ""}" data-stern="${esc(key)}" title="Favorit">${g.favorit ? "★" : "☆"}</span>
-          <div style="flex:1">
-            <div class="name">${esc(g.name)}</div>
-            <div class="klein">Skating ${km(m.km_skating_gespurt)} von ${km(g.skating_km_gesamt)} · Klassisch ${km(m.km_klassisch_gespurt)}</div>
-            <div class="klein">${g.entfernung_km != null ? `${Math.round(g.entfernung_km)} km Luftlinie · ` : ""}Meldung ${esc(alterText(g.alter_h))}</div>
-          </div>
-          <span class="badge" style="background:${FARBE[g.status]};opacity:${g.frische === "aktuell" ? 1 : 0.65}">${esc(g.status_text)}</span>
-        </div>`;
+    el.innerHTML = gebiete
+      .map(([gk, liste]) => {
+        const g = this._daten.gebiete[gk];
+        const offen = this._offen.has(gk);
+        const skating = liste.filter((l) => l.status === "skating_gespurt").length;
+        return `<div class="gebiet" data-gebiet="${esc(gk)}">
+            <span class="pfeil">${offen ? "▼" : "▶"}</span>
+            <span class="stern ${g.favorit ? "an" : ""}" data-stern="${esc(gk)}" title="Gebiet als Favorit">${g.favorit ? "★" : "☆"}</span>
+            <span class="name">${esc(g.name)} <span class="klein">(${liste.length} Loipen${skating ? `, ${skating} Skating gespurt` : ""})</span></span>
+            <span class="badge" style="background:${FARBE[g.status]};opacity:${g.frische === "aktuell" ? 1 : 0.65}">${esc(g.status_text)}</span>
+          </div>` +
+          (offen
+            ? liste
+                .map(
+                  (l) => `<div class="zeile" data-loipe="${esc(l.id)}">
+              <span class="stern ${l.favorit ? "an" : ""}" data-stern="${esc(l.id)}" title="Loipe als Favorit">${l.favorit ? "★" : "☆"}</span>
+              <div style="flex:1">
+                <div class="name">${esc(l.titel)}</div>
+                <div class="klein">${l.skating_km ? `Skating ${km(l.skating_km)}` : "nur klassisch"}${l.klassisch_km ? ` · Klassisch ${km(l.klassisch_km)}` : ""}${l.schwierigkeit ? ` · ${esc(l.schwierigkeit)}` : ""}</div>
+                <div class="klein">${l.entfernung_km != null ? `${Math.round(l.entfernung_km)} km Luftlinie · ` : ""}<span title="${esc(l.genau_text)}">${GENAU_SYMBOL[l.genau] || ""} ${l.genau === "ortsmitte" ? "Start ungefähr" : "Start bekannt"}</span></div>
+              </div>
+              <span class="badge" style="background:${FARBE[l.status]}">${esc(l.status_text)}</span>
+            </div>`
+                )
+                .join("")
+            : "");
       })
       .join("");
-    el.querySelectorAll(".zeile").forEach((z) => z.addEventListener("click", () => this._zeigeDetail(z.dataset.key, true)));
+    el.querySelectorAll(".gebiet").forEach((z) =>
+      z.addEventListener("click", () => {
+        const k = z.dataset.gebiet;
+        this._offen.has(k) ? this._offen.delete(k) : this._offen.add(k);
+        this._zeigeListe();
+      })
+    );
+    el.querySelectorAll(".zeile").forEach((z) => z.addEventListener("click", () => this._zeigeLoipe(z.dataset.loipe, true)));
     el.querySelectorAll("[data-stern]").forEach((s) =>
       s.addEventListener("click", (e) => {
         e.stopPropagation();
@@ -383,28 +477,68 @@ class LanglaufKarteCard extends HTMLElement {
   }
 
   async _favorit(key) {
-    const g = this._daten.gebiete[key];
-    await this._hass.callService("langlauf_allgaeu", "favorit_setzen", { gebiet: key, favorit: !g.favorit });
-    g.favorit = !g.favorit;
+    const ziel = this._loipen[key] || this._daten.gebiete[key];
+    if (!ziel) return;
+    await this._hass.callService("langlauf_allgaeu", "favorit_setzen", { gebiet: key, favorit: !ziel.favorit });
+    ziel.favorit = !ziel.favorit;
     this._zeichnen();
   }
 
-  _zeigeDetail(key, zoomen) {
-    const g = this._daten.gebiete[key];
-    if (!g) return;
-    this._auswahl = key;
+  _gebietBlock(g) {
     const m = g.meldung || {};
-    const gespurt = (v) => (v === true ? "✅" : v === false ? "❌" : "❔");
-    const loipen = (g.loipen || [])
-      .map(
-        (l) => `<tr>
-          <td><b>${esc(l.name)}</b>${l.startpunkt ? `<div class="klein">Start: ${esc(l.startpunkt)}${l.starthoehe_m ? `, ${l.starthoehe_m} m` : ""}</div>` : ""}</td>
-          <td>${esc(l.schwierigkeit || "–")}${l.max_hoehendiff_m != null ? `<div class="klein">Δ ${l.max_hoehendiff_m} m</div>` : ""}</td>
-          <td>${l.skating_km ? `${gespurt(l.skating_gespurt)} ${km(l.skating_km)}` : "–"}</td>
-          <td>${l.klassisch_km ? `${gespurt(l.klassisch_gespurt)} ${km(l.klassisch_km)}` : "–"}</td>
-        </tr>`
-      )
-      .join("");
+    return `<div class="raster">
+        <b>Meldung vom</b><span>${esc(datumText(m.gemeldet_am))} (${esc(alterText(g.alter_h))})</span>
+        <b>Gebiet gespurt</b><span>Skating ${km(m.km_skating_gespurt)} / Klassisch ${km(m.km_klassisch_gespurt)}</span>
+        <b>Schneehöhe</b><span>${m.schneehoehe_cm != null ? `${m.schneehoehe_cm} cm` : "–"}</span>
+        <b>Quelle</b><span>${g.quelle ? `<a href="${esc(g.url || g.quelle.url)}" target="_blank">${esc(g.quelle.name)}</a> (offiziell)` : "–"}</span>
+        <b>Abgerufen</b><span>${esc(datumText(m.abgerufen_am))}</span>
+      </div>`;
+  }
+
+  _zeigeLoipe(lid, zoomen) {
+    const l = this._loipen[lid];
+    if (!l) return;
+    this._ansicht = { art: "loipe", id: lid };
+    const g = this._daten.gebiete[l.gebiet];
+    const el = this._root.getElementById("seite");
+    el.innerHTML = `<div class="detail">
+      <button class="knopf" id="zurueck">← Liste</button>
+      <button class="knopf" id="gebiet">Gebiet ${esc(g.name)}</button>
+      <h2><span class="stern ${l.favorit ? "an" : ""}" id="stern">${l.favorit ? "★" : "☆"}</span>${esc(l.titel)}</h2>
+      <span class="badge" style="background:${FARBE[l.status]}">${esc(l.status_text)}</span>
+      <div class="raster">
+        <b>Skating</b><span>${l.skating_km ? `${gespurtSymbol(l.skating_gespurt)} ${km(l.skating_km)}` : "keine Skating-Spur"}</span>
+        <b>Klassisch</b><span>${l.klassisch_km ? `${gespurtSymbol(l.klassisch_gespurt)} ${km(l.klassisch_km)}` : "–"}</span>
+        <b>Schwierigkeit</b><span>${esc(l.schwierigkeit || "–")}</span>
+        <b>Höhenunterschied</b><span>${l.max_hoehendiff_m != null ? `max. ${l.max_hoehendiff_m} m` : "–"}</span>
+        <b>Starthöhe</b><span>${l.starthoehe_m != null ? `${l.starthoehe_m} m` : "–"}</span>
+        <b>Startpunkt</b><span>${esc(l.startpunkt || "–")}</span>
+        <b>Verortung</b><span>${GENAU_SYMBOL[l.genau] || ""} ${esc(l.genau_text)}${l.verortung_quelle ? `<div class="klein">${esc(l.verortung_quelle)}</div>` : ""}</span>
+        <b>Entfernung</b><span>${l.entfernung_km != null ? `${Math.round(l.entfernung_km)} km Luftlinie` : "–"}</span>
+        <b>Strecke (OSM)</b><span>${l.osm_abschnitte ? `${l.osm_abschnitte} Abschnitt(e) zugeordnet – gelb markiert` : "noch nicht zugeordnet"}</span>
+      </div>
+      ${l.beschreibung ? `<div class="klein" style="margin:6px 0">${esc(l.beschreibung)}</div>` : ""}
+      <h3 style="font-size:.95em;margin:12px 0 0">Gebietsmeldung ${esc(g.name)}</h3>
+      ${this._gebietBlock(g)}
+      <div class="hinweis">✅/❌ = laut Meldung gespurt/nicht gespurt. Ist die Meldung älter als 7 Tage, gilt der Status als unbekannt.<br>
+      Originalname in der Quelle: „${esc(l.name)}“.</div>
+    </div>`;
+    el.querySelector("#zurueck").addEventListener("click", () => this._zeigeListe());
+    el.querySelector("#gebiet").addEventListener("click", () => this._zeigeGebiet(l.gebiet, true));
+    el.querySelector("#stern").addEventListener("click", () => this._favorit(lid));
+    const grenzen = this._hervorheben(lid);
+    if (zoomen) {
+      if (grenzen && l.lat != null) this._karte.fitBounds(grenzen.extend([l.lat, l.lon]), { maxZoom: 15, padding: [30, 30] });
+      else if (l.lat != null) this._karte.setView([l.lat, l.lon], Math.max(this._karte.getZoom(), 14));
+    }
+  }
+
+  _zeigeGebiet(gk, zoomen) {
+    const g = this._daten.gebiete[gk];
+    if (!g) return;
+    this._ansicht = { art: "gebiet", id: gk };
+    this._hervorheben(null);
+    const liste = (this._daten.loipen || []).filter((l) => l.gebiet === gk);
     const links = [
       g.url && `<a href="${esc(g.url)}" target="_blank">loipen-allgaeu.de</a>`,
       g.loipen_info && `<a href="${esc(g.loipen_info)}" target="_blank">Loipen-Info des Orts</a>`,
@@ -415,29 +549,29 @@ class LanglaufKarteCard extends HTMLElement {
       <button class="knopf" id="zurueck">← Liste</button>
       <h2><span class="stern ${g.favorit ? "an" : ""}" id="stern">${g.favorit ? "★" : "☆"}</span>${esc(g.name)}</h2>
       <span class="badge" style="background:${FARBE[g.status]}">${esc(g.status_text)}</span>
-      <span class="klein"> · Meldung ${esc(alterText(g.alter_h))}</span>
-      <div class="raster">
-        <b>Skating gespurt</b><span>${km(m.km_skating_gespurt)} von ${km(g.skating_km_gesamt)}</span>
-        <b>Klassisch gespurt</b><span>${km(m.km_klassisch_gespurt)} von ${km(g.klassisch_km_gesamt)}</span>
-        <b>Schneehöhe</b><span>${m.schneehoehe_cm != null ? `${m.schneehoehe_cm} cm` : "–"}</span>
-        <b>Meldung vom</b><span>${esc(datumText(m.gemeldet_am))}</span>
-        <b>Quelle</b><span>${g.quelle ? `<a href="${esc(g.quelle.url)}" target="_blank">${esc(g.quelle.name)}</a> (offiziell gemeldet)` : "–"}</span>
-        <b>Abgerufen</b><span>${esc(datumText(m.abgerufen_am))}</span>
-        <b>Höhenlage</b><span>${g.hoehe_min ? `${g.hoehe_min}${g.hoehe_max !== g.hoehe_min ? `–${g.hoehe_max}` : ""} m` : "–"}</span>
-        <b>Entfernung</b><span>${g.entfernung_km != null ? `${Math.round(g.entfernung_km)} km Luftlinie` : "unbekannt"}</span>
-      </div>
+      ${this._gebietBlock(g)}
       ${g.beschreibung ? `<div class="klein" style="margin:6px 0">${esc(g.beschreibung)}</div>` : ""}
-      <table><tr><th>Loipe</th><th>Schwierigkeit</th><th>Skating</th><th>Klassisch</th></tr>${loipen || `<tr><td colspan="4">Keine Loipen-Details</td></tr>`}</table>
+      <table><tr><th>Loipe</th><th>Skating</th><th>Klassisch</th><th>Start</th></tr>
+      ${liste
+        .map(
+          (l) => `<tr class="klick" data-loipe="${esc(l.id)}">
+            <td><b>${esc(l.titel)}</b><div class="klein">${esc(l.schwierigkeit || "")}</div></td>
+            <td>${l.skating_km ? `${gespurtSymbol(l.skating_gespurt)} ${km(l.skating_km)}` : "–"}</td>
+            <td>${l.klassisch_km ? `${gespurtSymbol(l.klassisch_gespurt)} ${km(l.klassisch_km)}` : "–"}</td>
+            <td title="${esc(l.genau_text)}">${GENAU_SYMBOL[l.genau] || ""}</td></tr>`
+        )
+        .join("")}</table>
       <div style="margin-top:8px; display:flex; gap:10px; flex-wrap:wrap">${links.join("")}</div>
-      <div class="hinweis">
-        ✅/❌ = laut Meldung gespurt/nicht gespurt. Ist die Meldung älter als 7 Tage, gilt „0 km“ als unbekannt.<br>
-        Standortpunkt: ${esc(g.geo_quelle || "unbekannt")}.<br>
-        Linien: Streckenverläufe aus OpenStreetMap, automatisch dem nächstgelegenen Gebiet zugeordnet (ungefähr).
-      </div>
+      <div class="hinweis">📍 Startpunkt bekannt · 〰️ aus Streckenverlauf · ≈ nur ungefähr (Ortsmitte)</div>
     </div>`;
     el.querySelector("#zurueck").addEventListener("click", () => this._zeigeListe());
-    el.querySelector("#stern").addEventListener("click", () => this._favorit(key));
-    if (zoomen && g.lat != null) this._karte.setView([g.lat, g.lon], Math.max(this._karte.getZoom(), 12));
+    el.querySelector("#stern").addEventListener("click", () => this._favorit(gk));
+    el.querySelectorAll("tr.klick").forEach((z) => z.addEventListener("click", () => this._zeigeLoipe(z.dataset.loipe, true)));
+    if (zoomen) {
+      const pts = liste.filter((l) => l.lat != null).map((l) => [l.lat, l.lon]);
+      if (pts.length > 1) this._karte.fitBounds(pts, { maxZoom: 14, padding: [40, 40] });
+      else if (g.lat != null) this._karte.setView([g.lat, g.lon], 12);
+    }
   }
 }
 
@@ -447,6 +581,6 @@ if (!customElements.get("langlauf-karte-card")) {
   window.customCards.push({
     type: "langlauf-karte-card",
     name: "Langlauf Allgäu – Karte",
-    description: "Loipenverläufe, Status, Filter und Favoriten",
+    description: "Loipen mit Startpunkten, Verläufen, Status, Filtern und Favoriten",
   });
 }
