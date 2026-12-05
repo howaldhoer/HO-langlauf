@@ -178,6 +178,10 @@ class LanglaufCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         if self._sp_lock.locked():
             return
         async with self._sp_lock:
+            if await self._geocode_fehlende():
+                self._entfernungen_berechnen()
+                self.zuordnung_aktualisieren()
+                await self._store.async_save(self.daten)
             if await self._startpunkte_ermitteln():
                 await self._store.async_save(self.daten)
             await self._verorten()
