@@ -1,0 +1,50 @@
+"""Authentifizierte HTTP-Schnittstelle für die Kartenansicht."""
+
+from __future__ import annotations
+
+from aiohttp import web
+
+from homeassistant.components.http import HomeAssistantView
+from homeassistant.helpers.http import KEY_HASS
+
+from .const import DOMAIN
+
+
+def _coordinator(request: web.Request):
+    hass = request.app[KEY_HASS]
+    eintraege = hass.config_entries.async_loaded_entries(DOMAIN)
+    return eintraege[0].runtime_data if eintraege else None
+
+
+class LanglaufDatenView(HomeAssistantView):
+    """Gebiete, Loipen, Meldungen und Status (klein, ändert sich oft)."""
+
+    url = f"/api/{DOMAIN}/daten"
+    name = f"api:{DOMAIN}:daten"
+    requires_auth = True
+
+    async def get(self, request: web.Request) -> web.Response:
+        c = _coordinator(request)
+        if c is None:
+            return self.json_message("Nicht eingerichtet", 404)
+        return self.json(c.api_daten())
+
+
+class LanglaufGeometrieView(HomeAssistantView):
+    """Loipenverläufe aus OpenStreetMap (groß, ändert sich selten)."""
+
+    url = f"/api/{DOMAIN}/geometrie"
+    name = f"api:{DOMAIN}:geometrie"
+    requires_auth = True
+
+    async def get(self, request: web.Request) -> web.Response:
+        c = _coordinator(request)
+        if c is None:
+            return self.json_message("Nicht eingerichtet", 404)
+        return self.json(
+            {
+                "abgerufen_am": c.geometrie.get("abgerufen_am"),
+                "lizenz": "© OpenStreetMap-Mitwirkende, ODbL",
+                "wege": c.geometrie.get("wege", []),
+            }
+        )

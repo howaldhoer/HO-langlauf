@@ -1,0 +1,213 @@
+"""Sensoren: je Gebiet die gespurten Skating-km plus Übersichtssensoren."""
+
+from __future__ import annotations
+
+from datetime import datetime
+from typing import Any
+
+from homeassistant.components.sensor import (
+    SensorDeviceClass,
+    SensorEntity,
+    SensorStateClass,
+)
+from homeassistant.core import HomeAssistant, callback
+from homeassistant.helpers.device_registry import DeviceEntryType, DeviceInfo
+from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
+from homeassistant.helpers.update_coordinator import CoordinatorEntity
+from homeassistant.util import dt as dt_util
+
+from . import LanglaufConfigEntry
+from .const import DOMAIN, FRISCHE_TEXT, ST_SKATING
+from .coordinator import QUELLE_LA, LanglaufCoordinator
+
+
+def _geraet() -> DeviceInfo:
+    return DeviceInfo(
+        identifiers={(DOMAIN, "langlauf_allgaeu")},
+        name="Langlauf Allgäu",
+        manufacturer="HO-langlauf",
+        entry_type=DeviceEntryType.SERVICE,
+        configuration_url="https://github.com/howaldhoer/HO-langlauf",
+    )
+
+
+async def async_setup_entry(
+    hass: HomeAssistant,
+    entry: LanglaufConfigEntry,
+    async_add_entities: AddConfigEntryEntitiesCallback,
+) -> None:
+    coordinator = entry.runtime_data
+    bekannt: set[str] = set()
+
+    async_add_entities(
+        [
+            SummeSensor(coordinator, "skating_km_gesamt", "Skating gespurt gesamt", "km_skating_gespurt"),
+            SummeSensor(coordinator, "klassisch_km_gesamt", "Klassisch gespurt gesamt", "km_klassisch_gespurt"),
+            GebieteMitSkatingSensor(coordinator),
+            LetzteAktualisierungSensor(coordinator),
+            NeuesteMeldungSensor(coordinator),
+        ]
+    )
+
+    @callback
+    def _neue_gebiete() -> None:
+        neu = [k for k in coordinator.daten["gebiete"] if k not in bekannt]
+        if not neu:
+            return
+        bekannt.update(neu)
+        async_add_entities([GebietSensor(coordinator, k) for k in neu])
+
+    _neue_gebiete()
+    entry.async_on_unload(coordinator.async_add_listener(_neue_gebiete))
+
+
+class _Basis(CoordinatorEntity[LanglaufCoordinator], SensorEntity):
+    _attr_has_entity_name = True
+
+    def __init__(self, coordinator: LanglaufCoordinator, schluessel: str) -> None:
+        super().__init__(coordinator)
+        self._attr_unique_id = f"{DOMAIN}_{schluessel}"
+        self._attr_device_info = _geraet()
+
+
+class GebietSensor(_Basis):
+    """Gespurte Skating-km eines Gebiets laut letzter offizieller Meldung."""
+
+    _attr_native_unit_of_measurement = "km"
+    _attr_state_class = SensorStateClass.MEASUREMENT
+    _attr_suggested_display_precision = 1
+    _attr_icon = "mdi:ski-cross-country"
+    _unrecorded_attributes = frozenset(
+        {"url", "tourist_info", "loipen_info", "hoehe", "quelle", "gebiet_id", "lat_lon"}
+    )
+
+    def __init__(self, coordinator: LanglaufCoordinator, key: str) -> None:
+        super().__init__(coordinator, f"gebiet_{key}")
+        self._key = key
+        self._attr_name = f"{coordinator.daten['gebiete'][key]['name']} Skating"
+
+    @property
+    def available(self) -> bool:
+        return self._key in self.coordinator.daten["gebiete"]
+
+    @property
+    def native_value(self) -> float | None:
+        m = self.coordinator.daten["meldungen"].get(self._key, {}).get(QUELLE_LA)
+        st = self.coordinator.gebiet_status(self._key)
+        if not m or st["frische"] in ("keine",):
+            return None
+        return m.get("km_skating_gespurt")
+
+    @property
+    def extra_state_attributes(self) -> dict[str, Any]:
+        g = self.coordinator.daten["gebiete"].get(self._key, {})
+        st = self.coordinator.gebiet_status(self._key)
+        m = st["meldung"] or {}
+        return {
+            "gebiet_id": self._key,
+            "status": st["status"],
+            "status_text": st["status_text"],
+            "frische": FRISCHE_TEXT[st["frische"]],
+            "gemeldet_am": m.get("gemeldet_am"),
+            "klassisch_km_gespurt": m.get("km_klassisch_gespurt"),
+            "km_gesamt": g.get("km_gesamt"),
+            "schneehoehe_cm": m.get("schneehoehe_cm"),
+            "hoehe": f"{g.get('hoehe_min')}–{g.get('hoehe_max')} m" if g.get("hoehe_min") else None,
+            "entfernung_km": g.get("entfernung_km"),
+            "favorit": self._key in self.coordinator.daten["favoriten"],
+            "quelle": "loipen-allgaeu.de" if m else None,
+            "url": g.get("url"),
+            "tourist_info": g.get("tourist_info"),
+            "loipen_info": g.get("loipen_info"),
+        }
+
+
+class SummeSensor(_Basis):
+    """Summe der gespurten km über alle Gebiete mit nicht veralteter Meldung."""
+
+    _attr_native_unit_of_measurement = "km"
+    _attr_state_class = SensorStateClass.MEASUREMENT
+    _attr_suggested_display_precision = 1
+    _attr_icon = "mdi:map-marker-path"
+
+    def __init__(self, coordinator, schluessel, name, feld) -> None:
+        super().__init__(coordinator, schluessel)
+        self._attr_name = name
+        self._feld = feld
+
+    @property
+    def native_value(self) -> float:
+        summe = 0.0
+        for key in self.coordinator.daten["gebiete"]:
+            st = self.coordinator.gebiet_status(key)
+            if st["frische"] in ("aktuell", "aelter") and st["meldung"]:
+                summe += st["meldung"].get(self._feld) or 0
+        return round(summe, 1)
+
+
+class GebieteMitSkatingSensor(_Basis):
+    _attr_icon = "mdi:ski-cross-country"
+    _attr_state_class = SensorStateClass.MEASUREMENT
+    _attr_native_unit_of_measurement = "Gebiete"
+
+    def __init__(self, coordinator) -> None:
+        super().__init__(coordinator, "gebiete_mit_skating")
+        self._attr_name = "Gebiete mit Skating"
+
+    @property
+    def native_value(self) -> int:
+        return sum(
+            1
+            for key in self.coordinator.daten["gebiete"]
+            if self.coordinator.gebiet_status(key)["status"] == ST_SKATING
+        )
+
+
+class LetzteAktualisierungSensor(_Basis):
+    """Zeitpunkt des letzten erfolgreichen Abrufs (technisch, nicht die Meldung!)."""
+
+    _attr_device_class = SensorDeviceClass.TIMESTAMP
+    _attr_icon = "mdi:cloud-download"
+
+    def __init__(self, coordinator) -> None:
+        super().__init__(coordinator, "letzter_abruf")
+        self._attr_name = "Letzter erfolgreicher Abruf"
+
+    @property
+    def native_value(self) -> datetime | None:
+        q = self.coordinator.daten["quellen"].get(QUELLE_LA, {})
+        return dt_util.parse_datetime(q["letzter_erfolg"]) if q.get("letzter_erfolg") else None
+
+    @property
+    def extra_state_attributes(self) -> dict[str, Any]:
+        q = self.coordinator.daten["quellen"]
+        return {
+            "abruf_laeuft": self.coordinator.laeuft,
+            "fehler_loipen_allgaeu": q.get(QUELLE_LA, {}).get("fehler"),
+            "letzter_versuch": q.get(QUELLE_LA, {}).get("letzter_versuch"),
+            "osm_stand": q.get("osm", {}).get("letzter_erfolg"),
+            "osm_abschnitte": q.get("osm", {}).get("anzahl_wege"),
+            "osm_fehler": q.get("osm", {}).get("fehler"),
+        }
+
+
+class NeuesteMeldungSensor(_Basis):
+    """Jüngste offizielle Meldung über alle Gebiete (Aktualität der Inhalte)."""
+
+    _attr_device_class = SensorDeviceClass.TIMESTAMP
+    _attr_icon = "mdi:clipboard-text-clock"
+
+    def __init__(self, coordinator) -> None:
+        super().__init__(coordinator, "neueste_meldung")
+        self._attr_name = "Neueste Loipenmeldung"
+
+    @property
+    def native_value(self) -> datetime | None:
+        zeiten = [
+            m[QUELLE_LA]["gemeldet_am"]
+            for m in self.coordinator.daten["meldungen"].values()
+            if m.get(QUELLE_LA, {}).get("gemeldet_am")
+        ]
+        if not zeiten:
+            return None
+        return datetime.fromisoformat(max(zeiten)).replace(tzinfo=dt_util.get_default_time_zone())

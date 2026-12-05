@@ -1,0 +1,14 @@
+aktualisieren:
+geometrie_aktualisieren:
+favorit_setzen:
+  fields:
+    gebiet:
+      required: true
+      example: wiggensbach
+      selector:
+        text:
+    favorit:
+      required: true
+      default: true
+      selector:
+        boolean:

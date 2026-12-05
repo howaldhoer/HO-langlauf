@@ -1,0 +1,13 @@
+{
+  "domain": "langlauf_allgaeu",
+  "name": "Langlauf Allgäu",
+  "codeowners": ["@howaldhoer"],
+  "config_flow": true,
+  "dependencies": ["http", "frontend"],
+  "documentation": "https://github.com/howaldhoer/HO-langlauf",
+  "integration_type": "service",
+  "iot_class": "cloud_polling",
+  "issue_tracker": "https://github.com/howaldhoer/HO-langlauf/issues",
+  "requirements": [],
+  "version": "0.1.0"
+}

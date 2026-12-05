@@ -1,0 +1,37 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Langlauf Allgäu",
+        "description": "Richtet die Loipen-Übersicht ein. Der erste Abruf aller Gebiete läuft danach im Hintergrund (ca. 2–3 Minuten), die Loipenverläufe aus OpenStreetMap kommen etwas später dazu."
+      }
+    },
+    "abort": {
+      "already_configured": "Langlauf Allgäu ist bereits eingerichtet."
+    }
+  },
+  "services": {
+    "aktualisieren": {
+      "name": "Loipenstatus abrufen",
+      "description": "Ruft den aktuellen Loipenstatus aller Gebiete ab."
+    },
+    "geometrie_aktualisieren": {
+      "name": "Loipenverläufe neu laden",
+      "description": "Lädt die Loipenverläufe aus OpenStreetMap neu (nur selten nötig)."
+    },
+    "favorit_setzen": {
+      "name": "Favorit setzen",
+      "description": "Markiert ein Gebiet als Favorit oder entfernt die Markierung.",
+      "fields": {
+        "gebiet": {
+          "name": "Gebiet",
+          "description": "Kennung des Gebiets, z. B. wiggensbach."
+        },
+        "favorit": {
+          "name": "Favorit",
+          "description": "Ein = Favorit, Aus = kein Favorit."
+        }
+      }
+    }
+  }
+}

@@ -1,0 +1,1 @@
+"""Datenquellen-Adapter."""
