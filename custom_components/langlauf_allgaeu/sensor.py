@@ -197,6 +197,8 @@ class LetzteAktualisierungSensor(_Basis):
             "osm_stand": q.get("osm", {}).get("letzter_erfolg"),
             "osm_abschnitte": q.get("osm", {}).get("anzahl_wege"),
             "osm_fehler": q.get("osm", {}).get("fehler"),
+            "startpunktsuche_laeuft": self.coordinator.startpunktsuche_laeuft,
+            "startpunkte": self.coordinator.genauigkeit_zaehlen(),
         }
 
 

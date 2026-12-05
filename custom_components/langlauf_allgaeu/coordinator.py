@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import re
 import logging
 from datetime import datetime, timedelta
 from typing import Any
@@ -220,7 +221,12 @@ class LanglaufCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         neu = 0
         for key, gebiet in self.daten["gebiete"].items():
             abfrage = GEO_ABFRAGE.get(gebiet["quell_name"], gebiet["quell_name"])
-            if gebiet.get("lat") is not None and gebiet.get("geo_abfrage", abfrage) != abfrage:
+            bisher = gebiet.get("geo_abfrage")
+            if bisher is None and gebiet.get("geo_quelle"):
+                # ältere Einträge: Suchbegriff steht in der Quellenangabe „…“
+                m = re.search(r"„(.+?)“", gebiet["geo_quelle"])
+                bisher = m.group(1) if m else None
+            if gebiet.get("lat") is not None and bisher is not None and bisher != abfrage:
                 # Suchbegriff wurde verbessert -> neu verorten
                 for feld in ("lat", "lon", "geo_quelle", "entfernung_km", "geo_versuche"):
                     gebiet.pop(feld, None)
@@ -482,6 +488,16 @@ class LanglaufCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 }
         self.verortung = verortung
         await self._geo_store.async_save(self.geometrie)
+
+    @property
+    def startpunktsuche_laeuft(self) -> bool:
+        return self._sp_lock.locked()
+
+    def genauigkeit_zaehlen(self) -> dict[str, int]:
+        zaehler: dict[str, int] = {}
+        for v in self.verortung.values():
+            zaehler[v["genau"]] = zaehler.get(v["genau"], 0) + 1
+        return zaehler
 
     # ------------------------------------------------------------- Favoriten
     async def async_favorit_setzen(self, key: str, favorit: bool) -> None:
