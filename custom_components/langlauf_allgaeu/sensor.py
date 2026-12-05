@@ -17,7 +17,7 @@ from homeassistant.helpers.update_coordinator import CoordinatorEntity
 from homeassistant.util import dt as dt_util
 
 from . import LanglaufConfigEntry
-from .const import DOMAIN, FRISCHE_TEXT, ST_SKATING
+from .const import DOMAIN, FRISCHE_TEXT, ST_KEINE, ST_SKATING, ST_UNBEKANNT
 from .coordinator import QUELLE_LA, LanglaufCoordinator
 
 
@@ -92,11 +92,11 @@ class GebietSensor(_Basis):
 
     @property
     def native_value(self) -> float | None:
-        m = self.coordinator.daten["meldungen"].get(self._key, {}).get(QUELLE_LA)
         st = self.coordinator.gebiet_status(self._key)
-        if not m or st["frische"] in ("keine",):
+        # Unbekannt bzw. ohne Meldung: kein Wert statt einer irreführenden 0
+        if st["status"] in (ST_UNBEKANNT, ST_KEINE) or not st["meldung"]:
             return None
-        return m.get("km_skating_gespurt")
+        return st["meldung"].get("km_skating_gespurt")
 
     @property
     def extra_state_attributes(self) -> dict[str, Any]:
@@ -112,7 +112,16 @@ class GebietSensor(_Basis):
             "klassisch_km_gespurt": m.get("km_klassisch_gespurt"),
             "km_gesamt": g.get("km_gesamt"),
             "schneehoehe_cm": m.get("schneehoehe_cm"),
-            "hoehe": f"{g.get('hoehe_min')}–{g.get('hoehe_max')} m" if g.get("hoehe_min") else None,
+            "hoehe": (
+                None
+                if not g.get("hoehe_min")
+                else f"{g['hoehe_min']} m"
+                if g.get("hoehe_max") in (None, g["hoehe_min"])
+                else f"{g['hoehe_min']}–{g['hoehe_max']} m"
+            ),
+            "skating_km_gesamt": round(
+                sum((l.get("skating_km") or 0) for l in self.coordinator.daten["loipen"].get(self._key, [])), 1
+            ),
             "entfernung_km": g.get("entfernung_km"),
             "favorit": self._key in self.coordinator.daten["favoriten"],
             "quelle": "loipen-allgaeu.de" if m else None,
