@@ -45,10 +45,11 @@ QUELLE_LA = "loipen_allgaeu"
 GENAUIGKEIT_TEXT = {
     "recherchiert": "Startpunkt recherchiert",
     "startpunkt": "Startpunkt aus Loipenbeschreibung verortet (OSM/Nominatim)",
+    "ortsteil": "Ortsteil aus der Startpunkt-Angabe verortet (ungefähr)",
     "strecke": "Streckenende aus OpenStreetMap (Namensabgleich)",
     "ortsmitte": "Startpunkt unbekannt – Ortsmitte (ungefähr)",
 }
-STARTPUNKT_VERSION = 1
+STARTPUNKT_VERSION = 2
 
 QUELLEN_INFO = {
     QUELLE_LA: {"name": "loipen-allgaeu.de", "url": LA_BASE},
@@ -214,9 +215,16 @@ class LanglaufCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         """Gebiete ohne Koordinaten einmalig über Nominatim verorten (1 Abfrage/s)."""
         neu = 0
         for key, gebiet in self.daten["gebiete"].items():
+            abfrage = GEO_ABFRAGE.get(gebiet["quell_name"], gebiet["quell_name"])
+            if gebiet.get("lat") is not None and gebiet.get("geo_abfrage", abfrage) != abfrage:
+                # Suchbegriff wurde verbessert -> neu verorten
+                for feld in ("lat", "lon", "geo_quelle", "entfernung_km", "geo_versuche"):
+                    gebiet.pop(feld, None)
+                # Startpunkte dieses Gebiets wurden um den falschen Ort gesucht
+                for lid in [k for k in self.daten["startpunkte"] if k.startswith(f"{key}__")]:
+                    del self.daten["startpunkte"][lid]
             if gebiet.get("lat") is not None or gebiet.get("geo_versuche", 0) >= 3:
                 continue
-            abfrage = GEO_ABFRAGE.get(gebiet["quell_name"], gebiet["quell_name"])
             try:
                 roh = await self._hole(
                     NOMINATIM_URL,
@@ -234,6 +242,7 @@ class LanglaufCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                     gebiet["lat"] = round(float(treffer[0]["lat"]), 5)
                     gebiet["lon"] = round(float(treffer[0]["lon"]), 5)
                     gebiet["geo_quelle"] = f"Nominatim/OSM: „{abfrage}“ (Ortsmitte, ungefähr)"
+                    gebiet["geo_abfrage"] = abfrage
                     neu += 1
                 else:
                     gebiet["geo_versuche"] = gebiet.get("geo_versuche", 0) + 1
@@ -345,8 +354,31 @@ class LanglaufCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         return None
 
     async def _startpunkte_ermitteln(self) -> int:
-        """Startpunkt-Texte der Loipen über Nominatim verorten (höchstens 1 Abfrage/s)."""
+        """Startpunkt-Texte der Loipen über Nominatim verorten (höchstens 1 Abfrage/s).
+
+        Stufen: genauer Ort der Angabe (z. B. Parkplatz) -> Ortsteil aus der Angabe.
+        Bereits gefundene Treffer bleiben, solange Angabe und Gebietsort gleich sind.
+        """
         neu = 0
+        cache: dict[tuple, dict | None] = {}
+
+        async def suche(abfrage: str, gebiet: dict) -> dict | None:
+            schluessel = (abfrage, gebiet["lat"], gebiet["lon"])
+            if schluessel not in cache:
+                try:
+                    cache[schluessel] = await self._nominatim(abfrage, gebiet["lat"], gebiet["lon"])
+                except Exception as err:  # noqa: BLE001
+                    _LOGGER.debug("Nominatim %s: %s", abfrage, err)
+                    cache[schluessel] = None
+                await asyncio.sleep(1.1)
+            treffer = cache[schluessel]
+            if not treffer:
+                return None
+            lat, lon = float(treffer["lat"]), float(treffer["lon"])
+            if geo.entfernung_km(lat, lon, gebiet["lat"], gebiet["lon"]) > 15:
+                return None
+            return treffer
+
         for nr, (gkey, gebiet) in enumerate(list(self.daten["gebiete"].items())):
             if nr and nr % 8 == 0 and neu:
                 # Zwischenstand sichern und anzeigen (erster Lauf dauert länger)
@@ -359,34 +391,44 @@ class LanglaufCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             for loipe in self.daten["loipen"].get(gkey, []):
                 lid = self.loipen_id(gkey, loipe)
                 alt = self.daten["startpunkte"].get(lid)
-                if alt and alt.get("text") == loipe.get("startpunkt") and alt.get("v") == STARTPUNKT_VERSION:
+                gleich = (
+                    alt
+                    and alt.get("text") == loipe.get("startpunkt")
+                    and alt.get("gebiet_geo", geo_name) == geo_name
+                )
+                if gleich and (alt.get("v") == STARTPUNKT_VERSION or alt.get("lat") is not None):
                     continue
-                eintrag = {"text": loipe.get("startpunkt"), "v": STARTPUNKT_VERSION, "lat": None, "lon": None}
-                for begriff in la.startpunkt_suchbegriffe(loipe.get("startpunkt")):
+                eintrag = {
+                    "text": loipe.get("startpunkt"),
+                    "v": STARTPUNKT_VERSION,
+                    "gebiet_geo": geo_name,
+                    "lat": None,
+                    "lon": None,
+                }
+                begriffe = la.startpunkt_suchbegriffe(loipe.get("startpunkt"))
+                stufen = [(b, "startpunkt") for b in begriffe]
+                stufen += [
+                    (o, "ortsteil") for b in begriffe if (o := la.ortsteil_begriff(b)) is not None
+                ]
+                for begriff, genau in stufen:
+                    treffer = None
                     for abfrage in (f"{begriff}, {geo_name}", begriff):
-                        try:
-                            treffer = await self._nominatim(abfrage, gebiet["lat"], gebiet["lon"])
-                        except Exception as err:  # noqa: BLE001
-                            _LOGGER.debug("Nominatim %s: %s", abfrage, err)
-                            treffer = None
-                        await asyncio.sleep(1.1)
-                        if not treffer:
-                            continue
-                        lat, lon = float(treffer["lat"]), float(treffer["lon"])
-                        if geo.entfernung_km(lat, lon, gebiet["lat"], gebiet["lon"]) > 15:
-                            continue
-                        eintrag.update(
-                            {
-                                "lat": round(lat, 5),
-                                "lon": round(lon, 5),
-                                "ort": self._ort_aus_adresse(treffer.get("address", {})),
-                                "suchbegriff": abfrage,
-                                "treffer": treffer.get("display_name", "")[:120],
-                            }
-                        )
-                        break
-                    if eintrag["lat"] is not None:
-                        break
+                        treffer = await suche(abfrage, gebiet)
+                        if treffer:
+                            break
+                    if not treffer:
+                        continue
+                    eintrag.update(
+                        {
+                            "lat": round(float(treffer["lat"]), 5),
+                            "lon": round(float(treffer["lon"]), 5),
+                            "genau": genau,
+                            "ort": self._ort_aus_adresse(treffer.get("address", {})),
+                            "suchbegriff": abfrage,
+                            "treffer": treffer.get("display_name", "")[:120],
+                        }
+                    )
+                    break
                 self.daten["startpunkte"][lid] = eintrag
                 neu += 1
         if neu:
@@ -417,7 +459,7 @@ class LanglaufCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 if k.get("lat") is not None:
                     lat, lon, genau = k["lat"], k["lon"], "recherchiert"
                 elif sp.get("lat") is not None:
-                    lat, lon, genau = sp["lat"], sp["lon"], "startpunkt"
+                    lat, lon, genau = sp["lat"], sp["lon"], sp.get("genau", "startpunkt")
                 elif lid in zuordnung and gebiet.get("lat") is not None:
                     p = geo.naechster_endpunkt(wege, zuordnung[lid], gebiet["lat"], gebiet["lon"])
                     lat, lon, genau = p[0], p[1], "strecke"

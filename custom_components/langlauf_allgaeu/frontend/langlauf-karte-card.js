@@ -19,7 +19,7 @@ const STATUS_FILTER = [
   ["nicht_gespurt", "Nicht gespurt"],
   ["unbekannt", "Unbekannt / keine Meldung"],
 ];
-const GENAU_SYMBOL = { recherchiert: "📍", startpunkt: "📍", strecke: "〰️", ortsmitte: "≈" };
+const GENAU_SYMBOL = { recherchiert: "📍", startpunkt: "📍", ortsteil: "◎", strecke: "〰️", ortsmitte: "≈" };
 const SPEICHER = "langlauf_karte_filter_v2";
 
 let leafletLaden = null;
@@ -192,7 +192,8 @@ class LanglaufKarteCard extends HTMLElement {
         <div><i style="border-color:${FARBE.unbekannt}"></i>Unbekannt / veraltet</div>
         <div><i style="border-color:#555;border-top-style:dashed"></i>Strecke nur klassisch</div>
         <div><s style="background:#555;border:2px solid #fff;box-shadow:0 0 0 1px #555"></s>Startpunkt bekannt</div>
-        <div><s style="background:#fff;border:2px dashed #555"></s>Startpunkt ungefähr</div>`;
+        <div><s style="background:#555;border:2px dashed #fff;box-shadow:0 0 0 1px #555"></s>Start ungefähr (Ortsteil)</div>
+        <div><s style="background:#fff;border:2px dashed #555"></s>Start ungefähr (Ortsmitte)</div>`;
       return d;
     };
     legende.addTo(this._karte);
@@ -337,6 +338,7 @@ class LanglaufKarteCard extends HTMLElement {
           lon += 0.0018 * Math.cos(w);
         }
         const ungefaehr = l.genau === "ortsmitte";
+        const ortsteil = l.genau === "ortsteil";
         const fav = l.favorit || this._daten.gebiete[l.gebiet]?.favorit;
         const m = L.circleMarker([lat, lon], {
           renderer: this._punktRenderer,
@@ -344,13 +346,13 @@ class LanglaufKarteCard extends HTMLElement {
           radius: fav ? 8 : 6.5,
           color: fav ? "#f4b400" : ungefaehr ? FARBE[l.status] : "#fff",
           weight: fav ? 3 : 2,
-          dashArray: ungefaehr ? "3 3" : null,
+          dashArray: ungefaehr || ortsteil ? "3 3" : null,
           fillColor: ungefaehr ? "#fff" : FARBE[l.status],
           fillOpacity: 1,
         });
         m.bindTooltip(
           `<b>${esc(l.titel)}</b><br>${esc(l.status_text)}${l.skating_km ? ` · Skating ${km(l.skating_km)}` : " · nur klassisch"}${
-            ungefaehr ? "<br><i>Startpunkt ungefähr (Ortsmitte)</i>" : ""
+            ungefaehr ? "<br><i>Startpunkt ungefähr (Ortsmitte)</i>" : ortsteil ? "<br><i>Startpunkt ungefähr (Ortsteil)</i>" : ""
           }`,
           { direction: "top", offset: [0, -6] }
         );
@@ -451,7 +453,7 @@ class LanglaufKarteCard extends HTMLElement {
               <div style="flex:1">
                 <div class="name">${esc(l.titel)}</div>
                 <div class="klein">${l.skating_km ? `Skating ${km(l.skating_km)}` : "nur klassisch"}${l.klassisch_km ? ` · Klassisch ${km(l.klassisch_km)}` : ""}${l.schwierigkeit ? ` · ${esc(l.schwierigkeit)}` : ""}</div>
-                <div class="klein">${l.entfernung_km != null ? `${Math.round(l.entfernung_km)} km Luftlinie · ` : ""}<span title="${esc(l.genau_text)}">${GENAU_SYMBOL[l.genau] || ""} ${l.genau === "ortsmitte" ? "Start ungefähr" : "Start bekannt"}</span></div>
+                <div class="klein">${l.entfernung_km != null ? `${Math.round(l.entfernung_km)} km Luftlinie · ` : ""}<span title="${esc(l.genau_text)}">${GENAU_SYMBOL[l.genau] || ""} ${l.genau === "ortsmitte" ? "Start ungefähr (Ortsmitte)" : l.genau === "ortsteil" ? "Start ungefähr (Ortsteil)" : "Start bekannt"}</span></div>
               </div>
               <span class="badge" style="background:${FARBE[l.status]}">${esc(l.status_text)}</span>
             </div>`
@@ -562,7 +564,7 @@ class LanglaufKarteCard extends HTMLElement {
         )
         .join("")}</table>
       <div style="margin-top:8px; display:flex; gap:10px; flex-wrap:wrap">${links.join("")}</div>
-      <div class="hinweis">📍 Startpunkt bekannt · 〰️ aus Streckenverlauf · ≈ nur ungefähr (Ortsmitte)</div>
+      <div class="hinweis">📍 Startpunkt bekannt · 〰️ aus Streckenverlauf · ◎ ungefähr (Ortsteil) · ≈ ungefähr (Ortsmitte)</div>
     </div>`;
     el.querySelector("#zurueck").addEventListener("click", () => this._zeigeListe());
     el.querySelector("#stern").addEventListener("click", () => this._favorit(gk));

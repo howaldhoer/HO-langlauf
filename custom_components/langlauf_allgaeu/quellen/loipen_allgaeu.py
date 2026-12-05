@@ -34,10 +34,31 @@ def dekodiere(roh: bytes) -> str:
     return roh.decode("utf-8", errors="langlauf_latin")
 
 
+def repariere(text: str) -> str:
+    """Doppelt kodiertes UTF-8 ('JÃ¤gerwinkel') reparieren."""
+    if "Ã" not in text and "Â" not in text:
+        return text
+    try:
+        return text.encode("cp1252").decode("utf-8")
+    except (UnicodeEncodeError, UnicodeDecodeError):
+        return re.sub(
+            r"Ã[\x80-\xbf¡-¿]",
+            lambda m: _sicher(m.group(0)),
+            text,
+        )
+
+
+def _sicher(stueck: str) -> str:
+    try:
+        return stueck.encode("cp1252").decode("utf-8")
+    except (UnicodeEncodeError, UnicodeDecodeError):
+        return stueck
+
+
 def nur_text(fragment: str) -> str:
     """HTML-Fragment in einfachen Text umwandeln."""
     fragment = re.sub(r"<br\s*/?>", " ", fragment, flags=re.I)
-    return _WS.sub(" ", html.unescape(_TAG.sub(" ", fragment))).strip()
+    return repariere(_WS.sub(" ", html.unescape(_TAG.sub(" ", fragment))).strip())
 
 
 def zahl(wert: str | None) -> float | None:
@@ -218,13 +239,36 @@ def parse_gebiet(seite: str, quell_name: str) -> dict:
     return {"stamm": stamm, "meldung": meldung, "loipen": loipen}
 
 
-_RE_KUERZEL = re.compile(r"^(?:Nr\.?\s*\d+\s+|[A-Z]{1,2}\d{0,2}\s+(?=[A-ZÄÖÜ]))")
+_RE_KUERZEL = re.compile(
+    r"^(?:Nr\.?\s*\d+[a-z]?|[A-Z]{1,2}\d{0,2}(?:\.\d+)?|\d+(?:\.\d+)?[a-z]?)\s*[|:.\-]?\s+(?=\S)"
+)
 _UNSPEZIFISCH = ("ortsmitte", "ortszentrum", "dorfmitte", "zentrum", "ortskern", "siehe")
 
 
 def loipen_name(roh: str) -> str:
-    """Kürzel wie 'N2 ', 'A ', 'Nr. 1 ' vorne entfernen."""
-    return _RE_KUERZEL.sub("", roh or "").strip() or (roh or "").strip()
+    """Kürzel wie 'N2 ', 'A ', 'Nr. 1 ', '3.1 | ', '7 ' vorne entfernen."""
+    roh = repariere((roh or "").strip()).rstrip(":").strip()
+    ohne = _RE_KUERZEL.sub("", roh).strip(" |")
+    # Nur ein Kürzel ohne weiteren Namen -> Original behalten
+    return ohne if len(ohne) >= 3 else roh
+
+
+_TYPWOERTER = re.compile(
+    r"\b(Kapelle|Sporthalle|Turnhalle|Mehrzweckhalle|Halle|Skilift|Skilifte|Lift|Sportplatz|Sportheim|"
+    r"Schulzentrum|Grundschule|Schule|Schulhaus|Gasthof|Gasthaus|GH|Feuerwehrhaus|Feuwerwehrhaus|"
+    r"Sch[üu]tzenheim|Vereinsheim|TSV-Heim|Kirche|Rathaus|Bahnhof|Bhf|Talstation|Bergstation|"
+    r"Wanderparkplatz|Haus|Cafe|Café|Hotel|Freibad|Hallenbad|Loipenpavillon|Ortseingang|Ortsausgang|"
+    r"alter|alte|altes|westlichen|östlichen|südlich|nördlich|zw\.)\b\.?",
+    re.I,
+)
+
+
+def ortsteil_begriff(begriff: str) -> str | None:
+    """'Kapelle Mariaberg' -> 'Mariaberg'; None, wenn nichts Ortsartiges übrig bleibt."""
+    rest = _WS.sub(" ", _TYPWOERTER.sub(" ", begriff)).strip(" .,-&")
+    if len(rest) < 4 or rest.lower() == begriff.lower():
+        return None
+    return rest
 
 
 def startpunkt_suchbegriffe(startpunkt: str | None) -> list[str]:

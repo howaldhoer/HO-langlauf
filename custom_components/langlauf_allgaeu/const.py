@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 DOMAIN = "langlauf_allgaeu"
-VERSION = "0.2.0"
+VERSION = "0.2.1"
 
 USER_AGENT = (
     "HomeAssistant-LanglaufAllgaeu/" + VERSION
@@ -96,4 +96,10 @@ GEO_ABFRAGE = {
     "Rosshaupten": "Roßhaupten",
     "Kisslegg": "Kißlegg",
     "Rieden": "Rieden am Forggensee",
+    "Wertach": "Wertach, Landkreis Oberallgäu",
+    "Lindenberg": "Lindenberg im Allgäu",
+    "Markt Oberdorf": "Marktoberdorf",
+    "Burgberg": "Burgberg im Allgäu",
+    "Fischen": "Fischen im Allgäu",
+    "Tiefenbach": "Tiefenbach, Oberstdorf",
 }
