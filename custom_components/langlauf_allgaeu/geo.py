@@ -187,10 +187,18 @@ def naechster_endpunkt(wege: list[dict], indizes: list[int], lat: float, lon: fl
 _RUECK = (("ae", "ä"), ("oe", "ö"), ("ue", "ü"), ("Ae", "Ä"), ("Oe", "Ö"), ("Ue", "Ü"))
 
 
+_GRUNDWORTSCHATZ = (
+    "über Höhe Höhen Mühle Mühlen Mühlbach Brücke Grün Grüner Wäldle Wäldele Schützen Länder "
+    "Dreiländer Süd Hütte Hütten Bühl Weißer Große Großer Märchenwald Steinbühl Gründels Schönau "
+    "Füssen Günztal Günz Kühberg Mösle Fürst Rößle Röthenbach"
+)
+
+
 def umlaut_vokabular(texte) -> dict[str, str]:
     """Wörter mit Umlaut/ß aus Referenztexten: {umschrift_klein: original}."""
     import re as _re
 
+    texte = list(texte) + [_GRUNDWORTSCHATZ]
     vok: dict[str, str] = {}
     for t in texte:
         for wort in _re.findall(r"[A-Za-zÄÖÜäöüß]+", t or ""):

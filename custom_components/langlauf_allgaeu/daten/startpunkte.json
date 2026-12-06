@@ -3,14 +3,14 @@
  "sulzberg__sulzberg_ottacker": {
   "lat": 47.64044,
   "lon": 10.33283,
-  "ort": "Ottacker",
+  "ort": "Sulzberg",
   "genau": "ortsteil",
   "quelle": "OSM: Ottacker (Sulzberg); Quelle nennt 'P alter Sportplatz'"
  },
  "sulzberg__panoramaloipe_moosbach": {
   "lat": 47.64256,
   "lon": 10.36305,
-  "ort": "Moosbach",
+  "ort": "Sulzberg",
   "genau": "ortsteil",
   "quelle": "OSM: Moosbach (Sulzberg); Quelle nennt 'P Moosbach - weisser Bach'"
  },
@@ -66,14 +66,14 @@
  "buchenberg__rechtis_hellengerst": {
   "lat": 47.67635,
   "lon": 10.2005,
-  "ort": "Rechtis",
+  "ort": "Weitnau",
   "genau": "ortsteil",
   "quelle": "OSM: Rechtis (Quelle: Rechtis oder Hellengerst)"
  },
  "rettenberg_kranzegg__vorderburger_runde_emmereiser_moos": {
   "lat": 47.59012,
   "lon": 10.32369,
-  "ort": "Kranzegg",
+  "ort": "Rettenberg",
   "genau": "recherchiert",
   "quelle": "OSM: Bauhof Kranzegg (Rettenberg)"
  },
@@ -87,21 +87,21 @@
  "dietmannsried__6_ueberbach": {
   "lat": 47.80703,
   "lon": 10.31259,
-  "ort": "Überbach",
+  "ort": "Dietmannsried",
   "genau": "recherchiert",
   "quelle": "OSM: Haldenwanger Straße 16, Überbach"
  },
  "altusried__krugzell": {
   "lat": 47.79433,
   "lon": 10.27555,
-  "ort": "Krugzell",
+  "ort": "Altusried",
   "genau": "ortsteil",
   "quelle": "OSM: Krugzell (Quelle: westliche Ortsstraße)"
  },
  "unterjoch__2_laender_loipe_rundkurs_rehbach": {
   "lat": 47.54331,
   "lon": 10.44831,
-  "ort": "Unterjoch",
+  "ort": "Bad Hindelang",
   "genau": "ortsteil",
   "quelle": "OSM: Rehbach bei Unterjoch (Zustieg über Moosrunde)"
  },
@@ -122,21 +122,21 @@
  "sonthofen__beilenberg": {
   "lat": 47.49408,
   "lon": 10.2894,
-  "ort": "Beilenberg",
+  "ort": "Sonthofen",
   "genau": "ortsteil",
   "quelle": "OSM: Beilenberg (Quelle: P zw. Hofen & Beilenberg)"
  },
  "sonthofen__hinang": {
   "lat": 47.47456,
   "lon": 10.29178,
-  "ort": "Hinang",
+  "ort": "Sonthofen",
   "genau": "ortsteil",
   "quelle": "OSM: Hinang (Quelle: P Altstädter Steige)"
  },
  "markt_oberdorf__t1_osterried_runde": {
   "lat": 47.77261,
   "lon": 10.59817,
-  "ort": "Thalhofen",
+  "ort": "Marktoberdorf",
   "genau": "ortsteil",
   "quelle": "OSM: Thalhofen a.d. Wertach (Quelle: Vereinsheim FC Thalhofen)"
  },
@@ -150,21 +150,21 @@
  "isny_maierhoefen__rohrdorfer_loipe": {
   "lat": 47.72594,
   "lon": 10.0801,
-  "ort": "Rohrdorf",
+  "ort": "Isny",
   "genau": "ortsteil",
   "quelle": "OSM: Rohrdorf (Isny); Quelle: Sportplatz Rohrdorf"
  },
  "ofterschwang__sonnenalprunde": {
   "lat": 47.4882,
   "lon": 10.26441,
-  "ort": "Tiefenberg",
+  "ort": "Ofterschwang",
   "genau": "ortsteil",
   "quelle": "OSM: Tiefenberg (Quelle: Wanderparkplatz Tiefenberg)"
  },
  "bad_hindelang_hinterstein__giebelhausrunde": {
   "lat": 47.42175,
   "lon": 10.41185,
-  "ort": "Hinterstein",
+  "ort": "Bad Hindelang",
   "genau": "recherchiert",
   "quelle": "OSM: Giebelhaus (Anfahrt nur mit Bus ab Hinterstein)"
  },
@@ -192,7 +192,7 @@
  "hopferau_hopfen_am_see__koppenalm": {
   "lat": 47.61203,
   "lon": 10.68818,
-  "ort": "Hopfen am See",
+  "ort": "Füssen",
   "genau": "ortsteil",
   "quelle": "OSM: Koppenalmweg bei Enzensberg"
  },
@@ -227,63 +227,63 @@
  "leutkirch__15_1_muehlbachloipe_gr_runde": {
   "lat": 47.77745,
   "lon": 9.97687,
-  "ort": "Engerazhofen",
+  "ort": "Leutkirch",
   "genau": "ortsteil",
   "quelle": "OSM: Engerazhofen (Quelle: P Haus der Mitte)"
  },
  "leutkirch__15_2_muehlbachloipe_kl_runde": {
   "lat": 47.77745,
   "lon": 9.97687,
-  "ort": "Engerazhofen",
+  "ort": "Leutkirch",
   "genau": "ortsteil",
   "quelle": "OSM: Engerazhofen (Quelle: P Haus der Mitte)"
  },
  "leutkirch__16_gallusblick_hoehenloipe": {
   "lat": 47.77745,
   "lon": 9.97687,
-  "ort": "Engerazhofen",
+  "ort": "Leutkirch",
   "genau": "ortsteil",
   "quelle": "OSM: Engerazhofen (Quelle: P Haus der Mitte)"
  },
  "leutkirch__17_kohlplatzloipe_wuchzenhofen": {
   "lat": 47.81053,
   "lon": 10.07496,
-  "ort": "Wuchzenhofen",
+  "ort": "Leutkirch",
   "genau": "ortsteil",
   "quelle": "OSM: Wuchzenhofen (Quelle: Schule Tannhöfen)"
  },
  "leutkirch__18_steinbuehlloipe_wuchzenhofen": {
   "lat": 47.81053,
   "lon": 10.07496,
-  "ort": "Wuchzenhofen",
+  "ort": "Leutkirch",
   "genau": "ortsteil",
   "quelle": "OSM: Wuchzenhofen (Quelle: Schule Tannhöfen)"
  },
  "kaufbeuren__kaufbeuren_irsee": {
   "lat": 47.87133,
   "lon": 10.6021,
-  "ort": "Oberbeuren",
+  "ort": "Kaufbeuren",
   "genau": "ortsteil",
   "quelle": "OSM: Oberbeuren (Quelle: P Schießplatz Oberbeuren)"
  },
  "kaufbeuren__eichwald": {
   "lat": 47.87133,
   "lon": 10.6021,
-  "ort": "Oberbeuren",
+  "ort": "Kaufbeuren",
   "genau": "ortsteil",
   "quelle": "OSM: Oberbeuren (Quelle: P Schießplatz Oberbeuren)"
  },
  "kaufbeuren__kesselberg": {
   "lat": 47.87133,
   "lon": 10.6021,
-  "ort": "Oberbeuren",
+  "ort": "Kaufbeuren",
   "genau": "ortsteil",
   "quelle": "OSM: Oberbeuren (Quelle: P Schießplatz Oberbeuren)"
  },
  "kaufbeuren__friesenrieder_tal": {
   "lat": 47.87133,
   "lon": 10.6021,
-  "ort": "Oberbeuren",
+  "ort": "Kaufbeuren",
   "genau": "ortsteil",
   "quelle": "OSM: Oberbeuren (Quelle: P Schießplatz Oberbeuren)"
  },
@@ -297,21 +297,21 @@
  "argenbuehl__eisenharzer_moosloipe": {
   "lat": 47.68862,
   "lon": 9.95823,
-  "ort": "Eisenharz",
+  "ort": "Argenbühl",
   "genau": "ortsteil",
   "quelle": "OSM: Eisenharz (Quelle: Abzweigung B12 Richtung Eisenharz)"
  },
  "argenbuehl__christazhofen_eisenharz": {
   "lat": 47.72246,
   "lon": 9.96508,
-  "ort": "Christazhofen",
+  "ort": "Argenbühl",
   "genau": "ortsteil",
   "quelle": "OSM: Christazhofen (Verbindungsloipe)"
  },
  "argenbuehl__eisenharz_eglofs": {
   "lat": 47.68862,
   "lon": 9.95823,
-  "ort": "Eisenharz",
+  "ort": "Argenbühl",
   "genau": "ortsteil",
   "quelle": "OSM: Eisenharz (Verbindungsloipe)"
  },
@@ -339,14 +339,14 @@
  "weiler_simmerberg__gr_obertrogener_runde": {
   "lat": 47.55872,
   "lon": 9.92383,
-  "ort": "Obertrogen",
+  "ort": "Weiler-Simmerberg",
   "genau": "ortsteil",
   "quelle": "OSM: Obertrogen (Weiler-Simmerberg)"
  },
  "weiler_simmerberg__kl_obertrogener_runde": {
   "lat": 47.55872,
   "lon": 9.92383,
-  "ort": "Obertrogen",
+  "ort": "Weiler-Simmerberg",
   "genau": "ortsteil",
   "quelle": "OSM: Obertrogen (Weiler-Simmerberg)"
  },
@@ -360,7 +360,7 @@
  "halblech_buching_trauchgau__verbindungsloipe_2": {
   "lat": 47.60061,
   "lon": 10.77751,
-  "ort": "Bannwaldsee",
+  "ort": "Schwangau",
   "genau": "ortsteil",
   "quelle": "OSM: Bannwaldsee (Verbindung Bannwaldsee-Loipe – Berghofer Loipe)"
  },
@@ -437,21 +437,21 @@
  "ettringen__siebnacher_rundkurs_1": {
   "lat": 48.13273,
   "lon": 10.66034,
-  "ort": "Siebnach",
+  "ort": "Ettringen",
   "genau": "ortsteil",
   "quelle": "OSM: Siebnach (Ettringen)"
  },
  "ettringen__siebnacher_rundkurs_2": {
   "lat": 48.13273,
   "lon": 10.66034,
-  "ort": "Siebnach",
+  "ort": "Ettringen",
   "genau": "ortsteil",
   "quelle": "OSM: Siebnach (Ettringen)"
  },
  "rettenberg_kranzegg__adelharzloipe": {
   "lat": 47.58578,
   "lon": 10.34816,
-  "ort": "Kranzegg",
+  "ort": "Rettenberg",
   "genau": "ortsteil",
   "quelle": "OSM: Adelharz (Kranzegg, Rettenberg); Quelle nennt 'P Königsträßle'"
  },

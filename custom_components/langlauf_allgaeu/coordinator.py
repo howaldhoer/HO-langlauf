@@ -358,10 +358,35 @@ class LanglaufCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         return treffer[0] if treffer else None
 
     @staticmethod
-    def _ort_aus_adresse(adresse: dict) -> str | None:
-        for feld in ("village", "town", "city", "municipality", "hamlet"):
+    def _gemeinde_kurz(name: str | None) -> str | None:
+        if not name:
+            return None
+        for zusatz in (" (Allgäu)", " im Allgäu", " (VGem)"):
+            name = name.replace(zusatz, "")
+        return name.strip() or None
+
+    @classmethod
+    def _ort_aus_adresse(cls, adresse: dict) -> str | None:
+        """Gemeinde (nicht Weiler/Stadtteil) aus einer Nominatim-Adresse."""
+        for feld in ("city", "town", "municipality", "village"):
             if adresse.get(feld):
-                return adresse[feld].split(" (")[0].strip()
+                return cls._gemeinde_kurz(adresse[feld].split(" (")[0])
+        return None
+
+    @classmethod
+    def _ort_aus_anzeige(cls, anzeige: str | None) -> str | None:
+        """Gemeinde aus einem Nominatim-display_name ('…, Leupolz, Kempten (Allgäu), Bayern, …')."""
+        if not anzeige:
+            return None
+        teile = [t.strip() for t in anzeige.split(",")]
+        for i, teil in enumerate(teile):
+            if teil.startswith(("Landkreis", "Bezirk", "VVG", "Verwaltungsgemeinschaft")) or teil in (
+                "Bayern", "Baden-Württemberg", "Tirol", "Vorarlberg"
+            ):
+                j = i - 1
+                while j >= 0 and ("(VGem)" in teile[j] or teile[j].isdigit() or teile[j].startswith("VVG")):
+                    j -= 1
+                return cls._gemeinde_kurz(teile[j]) if j >= 0 else None
         return None
 
     async def _startpunkte_ermitteln(self) -> int:
@@ -472,7 +497,12 @@ class LanglaufCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 k = self.korrekturen.get(lid, {})
                 sp = self.daten["startpunkte"].get(lid) or {}
                 name = k.get("name") or geo.schoener_name(la.loipen_name(loipe["name"]), vok)
-                ort = k.get("ort") or sp.get("ort") or gebiet["name"]
+                ort = (
+                    k.get("ort")
+                    or self._ort_aus_anzeige(sp.get("treffer"))
+                    or sp.get("ort")
+                    or gebiet["name"]
+                )
                 if k.get("lat") is not None:
                     lat, lon, genau = k["lat"], k["lon"], k.get("genau", "recherchiert")
                 elif sp.get("lat") is not None:
