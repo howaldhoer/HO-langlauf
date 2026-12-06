@@ -1,28 +1,173 @@
 {
  "_hinweis": "Webcam-Links je Gebiet (Gebiets-Kennung -> Liste). Nur Links, keine Bilder übernehmen: die Bilder gehören den jeweiligen Betreibern. Bevorzugt offizielle Seiten (Tourismus, Bergbahn, Gemeinde).",
  "tannheimer_tal": [
-  {"name": "Tannheimer Tal – alle Webcams (offiziell)", "url": "https://www.tannheimertal.com/en/live/webcams"}
+  {
+   "name": "Tannheimer Tal – alle Webcams (offiziell)",
+   "url": "https://www.tannheimertal.com/en/live/webcams"
+  }
  ],
  "oberstdorf": [
-  {"name": "WM-Langlaufarena Ried", "url": "https://www.windy.com/webcams/1398257397"}
+  {
+   "name": "WM-Langlaufarena Ried",
+   "url": "https://www.windy.com/webcams/1398257397"
+  },
+  {
+   "name": "Nebelhorn – Webcams",
+   "url": "https://www.skiresort.info/ski-resort/nebelhorn-oberstdorf/webcams"
+  },
+  {
+   "name": "Söllereck – Webcams",
+   "url": "https://www.skiresort.info/ski-resort/soellereck-oberstdorf/webcams"
+  }
  ],
  "balderschwang": [
-  {"name": "Balderschwang – Webcams", "url": "https://www.skiresort.info/ski-holiday-in/balderschwang-265/webcams"}
+  {
+   "name": "Balderschwang – Webcams",
+   "url": "https://www.skiresort.info/ski-holiday-in/balderschwang-265/webcams"
+  }
  ],
  "nesselwang": [
-  {"name": "Alpspitzbahn Nesselwang – Webcams", "url": "https://skiresort.info/ski-resort/nesselwang-alpspitze-alpspitzbahn/webcams"}
+  {
+   "name": "Alpspitzbahn Nesselwang – Webcams",
+   "url": "https://skiresort.info/ski-resort/nesselwang-alpspitze-alpspitzbahn/webcams"
+  }
  ],
  "bolsterlang": [
-  {"name": "Hörnerbahn Bolsterlang – Webcams", "url": "https://skiresort.info/ski-resort/hoernerbahn-bolsterlang/webcams"}
+  {
+   "name": "Hörnerbahn Bolsterlang – Webcams",
+   "url": "https://skiresort.info/ski-resort/hoernerbahn-bolsterlang/webcams"
+  }
  ],
  "obermaiselstein": [
-  {"name": "Hörnerbahn / Obermaiselstein – Webcams", "url": "https://skiresort.info/ski-resort/hoernerbahn-bolsterlang/webcams"}
+  {
+   "name": "Hörnerbahn / Obermaiselstein – Webcams",
+   "url": "https://skiresort.info/ski-resort/hoernerbahn-bolsterlang/webcams"
+  },
+  {
+   "name": "Grasgehren/Riedbergpass – Webcams",
+   "url": "https://www.skiresort.info/ski-resort/grasgehren-bolgengrat/webcams"
+  }
  ],
  "fischen": [
-  {"name": "Hörnerdörfer – Webcams (Hörnerbahn)", "url": "https://skiresort.info/ski-resort/hoernerbahn-bolsterlang/webcams"}
+  {
+   "name": "Hörnerdörfer – Webcams (Hörnerbahn)",
+   "url": "https://skiresort.info/ski-resort/hoernerbahn-bolsterlang/webcams"
+  },
+  {
+   "name": "Stinesser Lifte Fischen – Webcams",
+   "url": "https://www.skiresort.info/ski-resort/stinesser-lifte-fischen-i-allgaeu/webcams"
+  }
  ],
  "isny_maierhoefen": [
-  {"name": "Isny – Max-Wild-Arena/Felderhalde", "url": "https://www.skiresort.info/ski-resort/max-wild-arenafelderhalde-isny/webcams"},
-  {"name": "Maierhöfen – Iberglift", "url": "https://www.skiresort.info/ski-resort/iberg-riedholz-maierhoefen/webcams"}
+  {
+   "name": "Isny – Max-Wild-Arena/Felderhalde",
+   "url": "https://www.skiresort.info/ski-resort/max-wild-arenafelderhalde-isny/webcams"
+  },
+  {
+   "name": "Maierhöfen – Iberglift",
+   "url": "https://www.skiresort.info/ski-resort/iberg-riedholz-maierhoefen/webcams"
+  }
+ ],
+ "kleinwalsertal": [
+  {
+   "name": "Fellhorn/Kanzelwand – Webcams",
+   "url": "https://www.skiresort.info/ski-resort/fellhorn-kanzelwand-oberstdorf-riezlern/webcams"
+  }
+ ],
+ "ofterschwang": [
+  {
+   "name": "Ofterschwanger Horn – Webcams",
+   "url": "https://www.skiresort.info/ski-resort/ofterschwang-gunzesried-ofterschwanger-horn/webcams"
+  }
+ ],
+ "gunzesried": [
+  {
+   "name": "Ofterschwang/Gunzesried – Webcams",
+   "url": "https://www.skiresort.info/ski-resort/ofterschwang-gunzesried-ofterschwanger-horn/webcams"
+  }
+ ],
+ "oberjoch": [
+  {
+   "name": "Oberjoch/Iseler – Webcams",
+   "url": "https://www.skiresort.info/ski-resort/oberjoch-bad-hindelang-iseler/webcams"
+  }
+ ],
+ "bad_hindelang_hinterstein": [
+  {
+   "name": "Oberjoch/Bad Hindelang – Webcams",
+   "url": "https://www.skiresort.info/ski-resort/oberjoch-bad-hindelang-iseler/webcams"
+  }
+ ],
+ "unterjoch": [
+  {
+   "name": "Spieserlifte Unterjoch – Webcams",
+   "url": "https://www.skiresort.info/ski-resort/spieserlifte-unterjoch/webcams"
+  },
+  {
+   "name": "Sonnenhanglifte Unterjoch – Webcams",
+   "url": "https://www.skiresort.info/ski-resort/sonnenhanglifte-unterjoch/webcams"
+  }
+ ],
+ "oberstaufen": [
+  {
+   "name": "Steibis/Imberg – Webcams",
+   "url": "https://www.skiresort.info/ski-resort/steibis-imberg-oberstaufen/webcams"
+  },
+  {
+   "name": "Hochgrat – Webcams",
+   "url": "https://www.skiresort.info/ski-resort/hochgrat-oberstaufen/webcams"
+  }
+ ],
+ "alpsee": [
+  {
+   "name": "Hündle/Thalkirchdorf – Webcams",
+   "url": "https://www.skiresort.info/ski-resort/huendle-thalkirchdorf-oberstaufen/webcams"
+  }
+ ],
+ "pfronten": [
+  {
+   "name": "Breitenberg/Hochalpe – Webcams",
+   "url": "https://www.skiresort.info/ski-resort/breitenberg-hochalpe-pfronten/webcams"
+  },
+  {
+   "name": "Skizentrum Pfronten – Webcams",
+   "url": "https://www.skiresort.info/ski-resort/skizentrum-pfronten/webcams"
+  }
+ ],
+ "immenstadt": [
+  {
+   "name": "Mittagbahn Immenstadt – Webcams",
+   "url": "https://www.skiresort.info/ski-resort/mittagbahn-immenstadt/webcams"
+  }
+ ],
+ "rettenberg_kranzegg": [
+  {
+   "name": "Grüntenlifte – Webcams",
+   "url": "https://www.skiresort.info/ski-resort/gruentenlifte-kranzegg-rettenberg/webcams"
+  }
+ ],
+ "halblech_buching_trauchgau": [
+  {
+   "name": "Buchenberg Buching – Webcams",
+   "url": "https://www.skiresort.info/ski-resort/buchenberg-buching-halblech/webcams"
+  }
+ ],
+ "schwangau": [
+  {
+   "name": "Tegelberg – Webcams",
+   "url": "https://www.skiresort.info/ski-resort/tegelberg-schwangau/webcams"
+  }
+ ],
+ "wertach": [
+  {
+   "name": "Buron Wertach – Webcams",
+   "url": "https://www.skiresort.info/ski-resort/buron-wertach/webcams"
+  }
+ ],
+ "missen_wilhams": [
+  {
+   "name": "Thaler Höhe – Webcams",
+   "url": "https://www.skiresort.info/ski-resort/thaler-hoehe-wiederhofen-missen-wilhams/webcams"
+  }
  ]
 }

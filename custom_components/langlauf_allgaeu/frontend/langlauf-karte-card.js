@@ -277,6 +277,7 @@ class LanglaufKarteCard extends HTMLElement {
           <span class="stand" id="stand">lädt …</span>
           <button class="knopf" id="klappe" title="Suche und Filter ein-/ausblenden">🔍 Suche & Filter ▾</button>
           <button class="knopf" id="tagebuchknopf" title="Langlauf-Tagebuch und Statistik">📒 Tagebuch</button>
+          <button class="knopf" id="qualknopf" title="Datenqualität: wo die Daten gut sind und wo Lücken sind">📊 Daten</button>
           <button class="knopf" id="aktualisieren" title="Loipenstatus jetzt abrufen">⟳ Abrufen</button>
         </div>
         <div id="bedien">
@@ -293,6 +294,7 @@ class LanglaufKarteCard extends HTMLElement {
     this._root = root;
     root.getElementById("aktualisieren").addEventListener("click", () => this._abrufen());
     root.getElementById("tagebuchknopf").addEventListener("click", () => this._zeigeTagebuch());
+    root.getElementById("qualknopf").addEventListener("click", () => this._zeigeQualitaet());
     this._suche = "";
     this._ortSuche = "";
     const schmal = () => (this.getBoundingClientRect().width || window.innerWidth) < 800;
@@ -507,6 +509,80 @@ class LanglaufKarteCard extends HTMLElement {
     const naechste = liste[(i + 1) % liste.length];
     this._vorschlagModus = true;
     this._zeigeLoipe(naechste.id, true);
+  }
+
+  // ------------------------------------------------------------ Datenqualität
+  _zeigeQualitaet(liste) {
+    this._ansicht = { art: "qualitaet", liste };
+    this._hervorheben(null);
+    const L = this._daten.loipen || [];
+    const wege = this._geometrie?.wege || [];
+    const quelleJe = {};
+    for (const w of wege) if (w.lp) (quelleJe[w.lp] = quelleJe[w.lp] || new Set()).add(w.q || "osm");
+    const verlaufArt = (l) => {
+      const q = quelleJe[l.id];
+      if (!q) return "keiner";
+      if (q.has("eigene")) return "eigene Spur";
+      if (q.has("loipenportal") || q.has("allgaeu_de") || q.has("outdooractive") || q.has("eberl")) return "offiziell";
+      if (q.has("outdooractive_community")) return "Community";
+      return "OpenStreetMap";
+    };
+    const frisch = (l) => (l.meldungen || []).some((m) => m.alter_h != null && m.alter_h <= 7 * 24);
+    const zaehle = (f) => L.filter(f).length;
+    const pz = (n) => `${Math.round((n / Math.max(1, L.length)) * 100)} %`;
+    const zeile = (titel, n, art) => `<tr class="${art ? "klick" : ""}" ${art ? `data-qliste="${art}"` : ""}><td>${titel}</td><td style="text-align:right">${n}</td><td style="text-align:right">${pz(n)}</td><td>${art ? "▸" : ""}</td></tr>`;
+    const va = {};
+    for (const l of L) va[verlaufArt(l)] = (va[verlaufArt(l)] || 0) + 1;
+    const LISTEN = {
+      ohne_verlauf: ["Loipen ohne Verlauf", (l) => verlaufArt(l) === "keiner"],
+      start_ungefaehr: ["Start nur ungefähr", (l) => ["ortsmitte", "ortsteil"].includes(l.genau)],
+      ohne_text: ["Ohne Beschreibung", (l) => !l.info_quelle && !l.beschreibung && !l.eigene_notiz],
+      ohne_meldung: ["Ohne Meldung der letzten 7 Tage", (l) => !frisch(l)],
+      vorschlag: ["Verlauf-Vorschlag zu prüfen", (l) => this._zuPruefen(l)],
+    };
+    const gebiete = Object.entries(this._daten.gebiete).map(([k, g]) => {
+      const gl = L.filter((l) => l.gebiet === k);
+      return { k, g, n: gl.length, verlauf: gl.filter((l) => verlaufArt(l) !== "keiner").length, start: gl.filter((l) => !["ortsmitte", "ortsteil"].includes(l.genau)).length };
+    }).filter((x) => x.n).sort((a, b) => a.verlauf / a.n - b.verlauf / b.n || b.n - a.n);
+    const el = this._root.getElementById("seite");
+    const aus = liste && LISTEN[liste];
+    el.innerHTML = `<div class="detail">
+      <h2><a href="#" id="zurueck" style="text-decoration:none">◀</a> 📊 Datenqualität</h2>
+      ${aus ? `<h3 style="font-size:.95em;margin:8px 0 4px"><a href="#" id="qzurueck">◀ Übersicht</a> · ${esc(aus[0])} (${zaehle(aus[1])})</h3>
+        <table>${L.filter(aus[1]).sort((a, b) => (fahrMin(a) ?? 999) - (fahrMin(b) ?? 999)).map((l) => `<tr class="klick" data-loipe="${esc(l.id)}"><td>${esc(l.titel)}<div class="klein">${fahrText(l)}</div></td></tr>`).join("")}</table>` : `
+      <div class="klein">${L.length} Loipen in ${gebiete.length} Gebieten. Antippen öffnet die Liste.</div>
+      <table style="margin-top:6px">
+        <tr><th>Verlauf</th><th style="text-align:right">Loipen</th><th style="text-align:right">Anteil</th><th></th></tr>
+        ${["eigene Spur", "offiziell", "Community", "OpenStreetMap"].map((k) => zeile(k, va[k] || 0)).join("")}
+        ${zeile("kein Verlauf", va.keiner || 0, "ohne_verlauf")}
+        <tr><th colspan="4">Weitere Angaben</th></tr>
+        ${zeile("Startpunkt genau", zaehle((l) => !["ortsmitte", "ortsteil"].includes(l.genau)))}
+        ${zeile("Start nur ungefähr", zaehle(LISTEN.start_ungefaehr[1]), "start_ungefaehr")}
+        ${zeile("mit Beschreibung", zaehle((l) => l.info_quelle || l.beschreibung || l.eigene_notiz))}
+        ${zeile("ohne Beschreibung", zaehle(LISTEN.ohne_text[1]), "ohne_text")}
+        ${zeile("mit Geländeprofil", zaehle((l) => l.hoehe?.stufe))}
+        ${zeile("mit Sonne/Schatten", zaehle((l) => l.sonne?.stufe))}
+        ${zeile("mit Fahrzeit", zaehle((l) => l.fahrzeit_min != null))}
+        ${zeile("Meldung der letzten 7 Tage", zaehle(frisch))}
+        ${zeile("ohne aktuelle Meldung", zaehle(LISTEN.ohne_meldung[1]), "ohne_meldung")}
+        ${zeile("Verlauf-Vorschlag offen", zaehle(LISTEN.vorschlag[1]), "vorschlag")}
+      </table>
+      <h3 style="font-size:.95em;margin:12px 0 4px">Je Gebiet (Lücken zuerst)</h3>
+      <table><tr><th>Gebiet</th><th>Verlauf</th><th>Start genau</th><th>📷</th><th>💶</th></tr>
+        ${gebiete.map((x) => `<tr class="klick" data-qgebiet="${esc(x.k)}"><td>${esc(x.g.name)}</td><td>${x.verlauf}/${x.n}</td><td>${x.start}/${x.n}</td><td>${(x.g.webcams || []).length ? "✓" : "–"}</td><td>${x.g.praktisch?.gebuehr ? "✓" : "–"}</td></tr>`).join("")}</table>
+      <div class="hinweis">📷 = Webcam verlinkt · 💶 = Angabe zur Loipengebühr vorhanden. „Offiziell“ = Verlauf von Betreiber, Gemeinde oder Tourismus (Loipenportal, allgaeu.de, Outdooractive).</div>`}
+    </div>`;
+    el.querySelector("#zurueck").addEventListener("click", (ev) => {
+      ev.preventDefault();
+      this._zeigeListe();
+    });
+    el.querySelector("#qzurueck")?.addEventListener("click", (ev) => {
+      ev.preventDefault();
+      this._zeigeQualitaet();
+    });
+    el.querySelectorAll("[data-qliste]").forEach((z) => z.addEventListener("click", () => this._zeigeQualitaet(z.dataset.qliste)));
+    el.querySelectorAll("[data-qgebiet]").forEach((z) => z.addEventListener("click", () => this._zeigeGebiet(z.dataset.qgebiet, true)));
+    el.querySelectorAll("[data-loipe]").forEach((z) => z.addEventListener("click", () => this._zeigeLoipe(z.dataset.loipe, true)));
   }
 
   // ------------------------------------------------------------ Tagebuch
@@ -1074,6 +1150,7 @@ class LanglaufKarteCard extends HTMLElement {
     if (a.art === "loipe" && this._loipen[a.id]) this._zeigeLoipe(a.id, false);
     else if (a.art === "gebiet" && this._daten.gebiete[a.id]) this._zeigeGebiet(a.id, false);
     else if (a.art === "tagebuch") return; // Tagebuch nicht bei jedem Datenabruf neu zeichnen
+    else if (a.art === "qualitaet") this._zeigeQualitaet(a.liste);
     else this._zeigeListe();
   }
 
