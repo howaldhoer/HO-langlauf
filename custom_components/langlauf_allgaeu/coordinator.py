@@ -84,6 +84,10 @@ def _leer() -> dict[str, Any]:
     }
 
 
+class _Gebremst(Exception):
+    """Anbieter antwortet mit 429 (zu viele Anfragen)."""
+
+
 class LanglaufCoordinator(DataUpdateCoordinator[dict[str, Any]]):
     """Hält Stammdaten, Meldungen, Geometrie und Verlauf."""
 
@@ -763,8 +767,14 @@ class LanglaufCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         if alt and alt.get("url") == url and alt.get("stand"):
             alter = dt_util.utcnow() - dt_util.parse_datetime(alt["stand"])
             alt_format = not alt.get("c") and "fehler" not in alt  # vor 0.6.3 ohne Diagnose gespeichert
-            # erfolgreich: 30 Tage behalten; fehlgeschlagen: nach 1 Tag erneut versuchen
-            if not alt_format and alter.days < (30 if alt.get("c") else 1):
+            # erfolgreich: 30 Tage behalten; fehlgeschlagen: nach 1 Tag, gebremst (429): nach 1 Stunde erneut
+            if alt.get("c"):
+                warten_s = 30 * 86400
+            elif "429" in (alt.get("fehler") or ""):
+                warten_s = 3600
+            else:
+                warten_s = 86400
+            if not alt_format and alter.total_seconds() < warten_s:
                 return False
         fehler = None
         punkte: list = []
@@ -774,6 +784,8 @@ class LanglaufCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             if not punkte:
                 kopf = roh[:120].decode("utf-8", errors="replace").replace("\n", " ")
                 fehler = f"keine GPX-Punkte (Antwort beginnt mit: {kopf!r})"
+        except aiohttp.ClientResponseError as err:
+            fehler = f"HTTP {err.status}: {err.message}"[:200]
         except Exception as err:  # noqa: BLE001
             fehler = f"{type(err).__name__}: {err}"[:200]
         if fehler:
@@ -785,6 +797,8 @@ class LanglaufCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             "fehler": fehler,
             "quelle": quelle,
         }
+        if fehler and fehler.startswith("HTTP 429"):
+            raise _Gebremst
         return True
 
     async def async_allgaeu_strecken(self) -> None:
@@ -797,25 +811,38 @@ class LanglaufCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             liste = self.daten.get("quell_daten", {}).get("allgaeu_de", {}).get("loipen", [])
             ablage = self.geometrie.setdefault("allgaeu", {})
             schon = set()
+            auftraege = []
             for l in liste:
-                if not l.get("gpx_ladbar"):
-                    continue
-                schon.add(l["gpx"])
-                if await self._gpx_laden(ablage, l["id"], l["gpx"], l["name"], l.get("gpx_quelle")):
-                    neu += 1
-                    if neu % 20 == 0:
-                        await self._geo_store.async_save(self.geometrie)
-                    await asyncio.sleep(1)
+                if l.get("gpx_ladbar"):
+                    schon.add(l["gpx"])
+                    auftraege.append((ablage, l["id"], l["gpx"], l["name"], l.get("gpx_quelle")))
             touren_ablage = self.geometrie.setdefault("touren", {})
             for t in (self.daten.get("touren") or {}).get("liste", []):
                 url = at.GPX.format(oa=t["oa_id"])
-                if url in schon or any(t["oa_id"] in u for u in schon):
+                if url in schon or any(f"i={t['oa_id']}" in u for u in schon):
                     continue  # schon über den Schneebericht geladen
-                if await self._gpx_laden(touren_ablage, t["oa_id"], url, t["name"], "outdooractive"):
-                    neu += 1
-                    if neu % 20 == 0:
-                        await self._geo_store.async_save(self.geometrie)
-                    await asyncio.sleep(1)
+                auftraege.append((touren_ablage, t["oa_id"], url, t["name"], "outdooractive"))
+            gebremst = set()
+            for ablage_, key, url, name, quelle in auftraege:
+                host = url.split("/")[2]
+                if host in gebremst:
+                    continue
+                try:
+                    if not await self._gpx_laden(ablage_, key, url, name, quelle):
+                        continue
+                except _Gebremst:
+                    gebremst.add(host)  # Anbieter bremst: für diesen Lauf aufhören, in 1 h erneut
+                    _LOGGER.info("GPX: %s bremst (429) – neuer Versuch in einer Stunde", host)
+                    continue
+                neu += 1
+                if neu % 10 == 0:
+                    await self._geo_store.async_save(self.geometrie)
+                # Outdooractive rücksichtsvoll: 5 s Pause, sonst 1 s
+                await asyncio.sleep(5 if "outdooractive" in host else 1)
+            if gebremst:
+                self.hass.loop.call_later(
+                    3700, lambda: self.hass.async_create_background_task(self.async_allgaeu_strecken(), f"{DOMAIN}_gpx_nach")
+                )
             if neu:
                 await self._geo_store.async_save(self.geometrie)
                 self._melden()
