@@ -311,7 +311,11 @@ class LanglaufKarteCard extends HTMLElement {
         .vollknopf { background:#fff; color:#222; width:30px; height:30px; line-height:30px; text-align:center; font-size:18px; cursor:pointer; border-radius:4px; box-shadow:0 1px 4px rgba(0,0,0,.35); }
         ha-card.vollbild { position:fixed; inset:0; z-index:9999; height:100vh; height:100dvh; min-height:0; border-radius:0; margin:0; }
         ha-card.vollbild > .kopf, ha-card.vollbild #bedien, ha-card.vollbild .seite { display:none; }
-        ha-card.vollbild #karte { flex:1; height:auto; }
+        ha-card.vollbild #karte, ha-card.vollbild #karte3d { flex:1; height:auto; }
+        .tippinfo { cursor:pointer; font-size:13px; line-height:1.35; }
+        .tippinfo b { font-size:14px; }
+        .tippinfo .mehr { display:inline-block; margin-top:6px; padding:3px 10px; border-radius:12px; background:#2a6fdb; color:#fff; font-weight:600; }
+        .maplibregl-popup-content { padding:10px 12px; border-radius:8px; color:#222; }
       </style>
       <ha-card>
         <div class="kopf">
@@ -471,7 +475,7 @@ class LanglaufKarteCard extends HTMLElement {
       /* egal */
     }
     this._escHandler = (e) => {
-      if (e.key === "Escape" && this._root.querySelector("ha-card.vollbild")) this._vollbild(this._root.querySelector(".vollknopf"));
+      if (e.key === "Escape" && this._root.querySelector("ha-card.vollbild")) this._vollbild(null, false);
     };
     window.addEventListener("keydown", this._escHandler);
     new ResizeObserver(() => this._karte && this._karte.invalidateSize()).observe(el);
@@ -1000,12 +1004,13 @@ class LanglaufKarteCard extends HTMLElement {
         style: stil,
         center: [c.lng, c.lat],
         zoom: Math.max(1, this._karte.getZoom() - 1),
-        pitch: 55,
-        bearing: -15,
+        pitch: 42,
+        bearing: -10,
         maxPitch: 80,
         attributionControl: false,
       });
       this._3d.map = map;
+      map.once("load", () => setTimeout(() => this._dreiDAusschnitt(), 50));
       map.addControl(new ml.NavigationControl({ visualizePitch: true }), "top-left");
       map.addControl(new ml.AttributionControl({ compact: true, customAttribution: "Relief: Terrain Tiles (Mapzen/AWS) · Karte: OpenFreeMap, © OpenMapTiles, © OpenStreetMap-Mitwirkende" }), "bottom-right");
       const zurueck = document.createElement("div");
@@ -1015,6 +1020,13 @@ class LanglaufKarteCard extends HTMLElement {
       zurueck.style.cssText = "position:absolute;top:10px;right:10px;z-index:5";
       zurueck.addEventListener("click", () => this._dreiD(false));
       this._root.getElementById("karte3d").appendChild(zurueck);
+      const voll3 = document.createElement("div");
+      voll3.className = "knopf3d vollknopf3d";
+      voll3.textContent = this._root.querySelector("ha-card.vollbild") ? "✕" : "⛶";
+      voll3.title = "Karte im Vollbild";
+      voll3.style.cssText = "position:absolute;top:48px;right:10px;z-index:5;font-size:16px";
+      voll3.addEventListener("click", () => this._vollbild());
+      this._root.getElementById("karte3d").appendChild(voll3);
       map.on("load", () => {
         const dem = { type: "raster-dem", tiles: [ML_DEM], tileSize: 256, encoding: "terrarium", maxzoom: 14 };
         map.addSource("dem", dem);
@@ -1034,7 +1046,7 @@ class LanglaufKarteCard extends HTMLElement {
         for (const ebene of ["loipen", "loipen-kl", "punkte"]) {
           map.on("click", ebene, (e) => {
             const lp = e.features?.[0]?.properties?.lp;
-            if (lp) this._zeigeLoipe(lp, false);
+            if (lp) this._antippen(lp, false, [e.lngLat.lat, e.lngLat.lng]);
           });
           map.on("mouseenter", ebene, () => (map.getCanvas().style.cursor = "pointer"));
           map.on("mouseleave", ebene, () => (map.getCanvas().style.cursor = ""));
@@ -1045,10 +1057,46 @@ class LanglaufKarteCard extends HTMLElement {
         if (this._ansicht?.art === "loipe") this._dreiDHervor(this._ansicht.id, false);
       });
     } else {
-      this._3d.map.jumpTo({ center: [c.lng, c.lat], zoom: Math.max(1, this._karte.getZoom() - 1) });
-      setTimeout(() => this._3d.map.resize(), 60);
+      setTimeout(() => {
+        this._3d.map.resize();
+        this._dreiDAusschnitt();
+      }, 60);
       this._dreiDDaten();
     }
+  }
+
+  // 3D-Ausschnitt = was die 2D-Karte gerade zeigt
+  _dreiDAusschnitt() {
+    const map = this._3d?.map;
+    if (!map || !this._karte) return;
+    const b = this._karte.getBounds();
+    map.fitBounds([[b.getWest(), b.getSouth()], [b.getEast(), b.getNorth()]], { padding: 10, pitch: 42, bearing: -10, duration: 0 });
+  }
+
+  // Antippen auf der Karte: normal direkt Details; im Vollbild erst ein kleines Info-Fenster,
+  // dessen Klick das Vollbild beendet und die Details unten zeigt
+  _antippen(lid, zoomen, latlng) {
+    const l = this._loipen[lid];
+    if (!l) return;
+    if (!this._root.querySelector("ha-card.vollbild")) return this._zeigeLoipe(lid, zoomen);
+    const box = document.createElement("div");
+    box.className = "tippinfo";
+    box.innerHTML = `<b>${esc(l.titel)}</b><br><span style="color:${FARBE[l.status]};font-weight:600">● ${esc(l.status_text)}</span>${
+      hatSk(l) ? ` · Skating ${kmL(l.skating_km)}` : " · nur klassisch"}<br><span class="mehr">Details anzeigen ›</span>`;
+    box.addEventListener("click", () => {
+      this._tipp?.remove?.();
+      this._vollbild(null, false);
+      this._zeigeLoipe(lid, false);
+      this._hervorheben(lid);
+      setTimeout(() => this._root.getElementById("seite")?.scrollIntoView({ behavior: "smooth", block: "start" }), 150);
+    });
+    this._tipp?.remove?.();
+    if (this._3d?.an && this._3d.map) {
+      this._tipp = new window.maplibregl.Popup({ closeButton: true, maxWidth: "260px", offset: 8 }).setLngLat([latlng[1], latlng[0]]).setDOMContent(box).addTo(this._3d.map);
+    } else {
+      this._tipp = this._L.popup({ maxWidth: 260, offset: [0, -4] }).setLatLng(latlng).setContent(box).openOn(this._karte);
+    }
+    this._hervorheben(lid);
   }
 
   _dreiDDaten() {
@@ -1084,19 +1132,19 @@ class LanglaufKarteCard extends HTMLElement {
     if (!pkte.length) return;
     if (this._3d?.an && this._3d.map) {
       const lats = pkte.map((p) => p[0]), lons = pkte.map((p) => p[1]);
-      this._3d.map.fitBounds([[Math.min(...lons), Math.min(...lats)], [Math.max(...lons), Math.max(...lats)]], { padding: 50, maxZoom: maxZoom - 1, pitch: 55, duration: 900 });
+      this._3d.map.fitBounds([[Math.min(...lons), Math.min(...lats)], [Math.max(...lons), Math.max(...lats)]], { padding: 50, maxZoom: maxZoom - 1, pitch: 42, duration: 900 });
     } else if (pkte.length > 1) this._karte.fitBounds(pkte, { maxZoom, padding: [30, 30] });
     else this._karte.setView(pkte[0], maxZoom);
   }
 
-  _vollbild(knopf) {
+  _vollbild(_knopf, an) {
     const karte = this._root.querySelector("ha-card");
-    const an = !karte.classList.contains("vollbild");
+    if (an == null) an = !karte.classList.contains("vollbild");
     karte.classList.toggle("vollbild", an);
-    if (knopf) {
-      knopf.textContent = an ? "✕" : "⛶";
-      knopf.title = an ? "Vollbild beenden" : "Karte im Vollbild";
-    }
+    this._root.querySelectorAll(".vollknopf, .vollknopf3d").forEach((k) => {
+      k.textContent = an ? "✕" : "⛶";
+      k.title = an ? "Vollbild beenden" : "Karte im Vollbild";
+    });
     setTimeout(() => {
       this._karte.invalidateSize();
       this._3d?.map?.resize();
@@ -1266,7 +1314,7 @@ class LanglaufKarteCard extends HTMLElement {
           }`,
           { direction: "top", offset: [0, -6] }
         );
-        m.on("click", () => this._zeigeLoipe(l.id, true));
+        m.on("click", (e) => this._antippen(l.id, true, [e.latlng.lat, e.latlng.lng]));
         m.addTo(this._punktEbene);
       });
     }
@@ -1299,7 +1347,7 @@ class LanglaufKarteCard extends HTMLElement {
         }`,
         { sticky: true }
       );
-      if (loipe) linie.on("click", () => this._zeigeLoipe(loipe.id, false));
+      if (loipe) linie.on("click", (e) => this._antippen(loipe.id, false, [e.latlng.lat, e.latlng.lng]));
       else if (w.gb) linie.on("click", () => this._zeigeGebiet(w.gb, false));
       linie.addTo(this._wegeEbene);
     }
