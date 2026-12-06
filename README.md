@@ -20,8 +20,6 @@ Private Home-Assistant-Integration: Loipen, Loipenstatus und eine interaktive Ka
 | Hörnerdörfer (Intermaps) | je Loipe | nur Seitenstand | 12 h |
 | Eigene Loipen (`daten/eigene_loipen.json`) | Stammdaten | – | – |
 
-Der Loipenbericht von allgaeu.de ist nur über eine Schnittstelle mit eigenem Zugangsschlüssel erreichbar und daher (noch) nicht angebunden.
-
 ## Zusammenführung mehrerer Quellen
 
 1. Jede Meldung bleibt mit Quelle, Melde- und Abrufzeitpunkt erhalten.

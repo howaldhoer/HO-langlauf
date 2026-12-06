@@ -102,7 +102,7 @@ class LanglaufKarteCard extends HTMLElement {
   }
 
   _filterLaden() {
-    const standard = { status: STATUS_FILTER.map(([k]) => k), fav: false, maxKm: 0, nurSkating: false };
+    const standard = { status: STATUS_FILTER.map(([k]) => k), fav: false, maxKm: 0, nurSkating: false, pruefen: false };
     try {
       return { ...standard, ...(JSON.parse(localStorage.getItem(SPEICHER)) || {}) };
     } catch (e) {
@@ -233,6 +233,7 @@ class LanglaufKarteCard extends HTMLElement {
       this._loipen = {};
       for (const l of this._daten.loipen || []) this._loipen[l.id] = l;
       this._standZeigen();
+      this._filterZeichnen();
       this._zeichnen();
       if (this._daten.laeuft && !this._nachlade) {
         this._nachlade = setTimeout(() => {
@@ -250,6 +251,8 @@ class LanglaufKarteCard extends HTMLElement {
       this._geometrie = await this._hass.callApi("GET", "langlauf_allgaeu/geometrie");
       this._zeichneWege();
       this._standZeigen();
+      this._filterZeichnen();
+      if (this._filter.pruefen) this._zeichnen();
     } catch (e) {
       /* Geometrie ist optional */
     }
@@ -327,6 +330,7 @@ class LanglaufKarteCard extends HTMLElement {
       for (const x of this._daten.loipen || []) this._loipen[x.id] = x;
       this._geometrie = await this._hass.callApi("GET", "langlauf_allgaeu/geometrie");
       this._zeichneWege();
+      this._filterZeichnen();
       this._zeichnen();
       this._standZeigen();
       if (antwort) this._naechsterVorschlag(l.id);
@@ -339,8 +343,13 @@ class LanglaufKarteCard extends HTMLElement {
   }
 
   // ------------------------------------------------------------------ Filter
+  _zuPruefen(l) {
+    return !!(l.verlauf_vorschlag && !this._hatVerlauf(l));
+  }
   _loipeSichtbar(l) {
     const f = this._filter;
+    // „Zu prüfen“: nur Loipen mit offenem Verlauf-Vorschlag, alle übrigen Filter ruhen
+    if (f.pruefen) return this._zuPruefen(l);
     const g = this._daten.gebiete[l.gebiet];
     if (!f.status.includes(gruppe(l.status))) return false;
     if (f.fav && !l.favorit && !g?.favorit) return false;
@@ -350,6 +359,7 @@ class LanglaufKarteCard extends HTMLElement {
   }
   _wegSichtbar(w) {
     const f = this._filter;
+    if (f.pruefen) return false;
     if (f.nurSkating && !(w.g || "").includes("skating")) return false;
     if (w.lp && this._loipen[w.lp]) return this._loipeSichtbar(this._loipen[w.lp]);
     const g = w.gb ? this._daten.gebiete[w.gb] : null;
@@ -363,7 +373,15 @@ class LanglaufKarteCard extends HTMLElement {
   _filterZeichnen() {
     const el = this._root.getElementById("filter");
     const f = this._filter;
+    const offen = this._daten ? (this._daten.loipen || []).filter((l) => this._zuPruefen(l)).length : 0;
+    if (!offen && f.pruefen) {
+      f.pruefen = false; // nichts mehr zu prüfen: Filter automatisch aus
+      this._filterSpeichern();
+    }
     el.innerHTML =
+      (offen
+        ? `<span class="chip ${f.pruefen ? "an" : ""}" data-pruefen="1" title="Loipen mit Verlauf-Vorschlag, der noch bestätigt werden muss" style="${f.pruefen ? "" : "border-color:#ff6d00"}">🧭 Zu prüfen (${offen})</span>`
+        : "") +
       STATUS_FILTER.map(
         ([k, t]) => `<span class="chip ${f.status.includes(k) ? "an" : ""}" data-status="${k}"><span class="punkt" style="background:${FARBE[k]}"></span>${t}</span>`
       ).join("") +
@@ -379,6 +397,10 @@ class LanglaufKarteCard extends HTMLElement {
         this._filterGeaendert();
       })
     );
+    el.querySelector("[data-pruefen]")?.addEventListener("click", () => {
+      f.pruefen = !f.pruefen;
+      this._filterGeaendert();
+    });
     el.querySelector("[data-fav]").addEventListener("click", () => {
       f.fav = !f.fav;
       this._filterGeaendert();
