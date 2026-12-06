@@ -44,5 +44,6 @@ def fuer_gebiet(gebiet: dict, kuratiert: dict | None) -> dict:
         "parken": k.get("parken") or (" ".join(park_saetze) if park_saetze else None),
         "wellpass": k.get("wellpass"),
         "wellpass_hinweis": k.get("wellpass_hinweis"),
+        "wellpass_url": k.get("wellpass_url"),
     }
     return erg

@@ -1,10 +1,13 @@
 {
- "_hinweis": "Geprüfte praktische Infos je Gebiet (Stand 07.12.2026). Alle übrigen Gebiete: Sätze aus der Gebietsbeschreibung von loipen-allgaeu.de; ohne Angabe gilt: keine Gebühr bekannt.",
+ "_hinweis": "Geprüfte praktische Infos je Gebiet (Stand 07.12.2026; Wellpass: Studiosuche geprüft, in der Region nur Tannheimer Tal). Alle übrigen Gebiete: Sätze aus der Gebietsbeschreibung von loipen-allgaeu.de; ohne Angabe gilt: keine Gebühr bekannt.",
  "tannheimer_tal": {
   "gebuehr": "Neu ab Winter 2026/27: Loipenticket 10 € pro Tag, Saisonkarte 120 €. Mit der Tannheimer Tal Gästekarte kostenlos, unter 16 Jahren frei. Tickets online, an den Liftkassen und in den TVB-Infobüros.",
   "kostenlos": false,
   "quelle": "Tourismusverband Tannheimer Tal",
-  "url": "https://www.tannheimertal.com/de/service/faqs/skilanglauf"
+  "url": "https://www.tannheimertal.com/de/service/faqs/skilanglauf",
+  "wellpass": true,
+  "wellpass_hinweis": "Laut Wellpass-Studiosuche Partner an 8 Einstiegen: Tannheim West, Neunerköpfle Tannheim, Schattwald, Wannenjoch Schattwald, Zöblen, Zöblen West, Grän, Haldensee (Stand 07.12.2026).",
+  "wellpass_url": "https://de.egym-wellpass.com/de-de/gym-finder"
  },
  "kleinwalsertal": {
   "gebuehr": "Loipengebühr 5 € pro Tag; mit Gästekarte Kleinwalsertal kostenlos. Oberstdorfer Übernachtungsgäste laufen im Kleinwalsertal ebenfalls kostenlos.",

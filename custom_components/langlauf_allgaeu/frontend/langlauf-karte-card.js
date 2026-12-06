@@ -4,6 +4,43 @@
 
 const LEAFLET_JS = "https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.js";
 const LEAFLET_CSS = "https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.css";
+const ML_JS = "https://cdn.jsdelivr.net/npm/maplibre-gl@5/dist/maplibre-gl.js";
+const ML_CSS = "https://cdn.jsdelivr.net/npm/maplibre-gl@5/dist/maplibre-gl.css";
+const ML_STIL = "https://tiles.openfreemap.org/styles/liberty";
+const ML_DEM = "https://elevation-tiles-prod.s3.amazonaws.com/terrarium/{z}/{x}/{y}.png";
+let mlLaden = null;
+function ladeMaplibre() {
+  if (window.maplibregl) return Promise.resolve(window.maplibregl);
+  if (mlLaden) return mlLaden;
+  mlLaden = new Promise((ok, fehler) => {
+    const s = document.createElement("script");
+    s.src = ML_JS;
+    s.onload = () => ok(window.maplibregl);
+    s.onerror = () => fehler(new Error("3D-Karte konnte nicht geladen werden"));
+    document.head.appendChild(s);
+  });
+  return mlLaden;
+}
+// Liberty-Stil winterlich umfärben: Schneeflächen, bereifter Wald, Eis-Wasser
+function winterStil(stil) {
+  const schnee = "#f4f7fa", wald = "#cbd5d2", wasser = "#cde0ec", siedlung = "#e9edf1";
+  for (const l of stil.layers || []) {
+    const id = l.id || "";
+    l.paint = l.paint || {};
+    if (l.type === "background") l.paint["background-color"] = schnee;
+    if (l.type !== "fill") continue;
+    const setze = (farbe, deckkraft) => {
+      delete l.paint["fill-pattern"];
+      l.paint["fill-color"] = farbe;
+      if (deckkraft != null) l.paint["fill-opacity"] = deckkraft;
+    };
+    if (/water/.test(id)) setze(wasser);
+    else if (/wood|forest/.test(id)) setze(wald, 0.85);
+    else if (/residential|building|industrial|commercial/.test(id)) setze(siedlung);
+    else if (/landcover|landuse|park|grass|farm|meadow|scrub|wetland|glacier|ice|sand|cemetery|pitch|golf|aeroway/.test(id)) setze(schnee);
+  }
+  return stil;
+}
 
 const FARBE = {
   skating_gespurt: "#2e9d4f",
@@ -222,6 +259,7 @@ class LanglaufKarteCard extends HTMLElement {
     const root = this.attachShadow({ mode: "open" });
     root.innerHTML = `
       <link rel="stylesheet" href="${LEAFLET_CSS}">
+      <link rel="stylesheet" href="${ML_CSS}">
       <style>
         :host { display:block; }
         ha-card { overflow:hidden; display:flex; flex-direction:column; height:${this._config.hoehe}; min-height:480px; }
@@ -235,8 +273,12 @@ class LanglaufKarteCard extends HTMLElement {
         select, button.knopf { font:inherit; font-size:.82em; border:1px solid var(--divider-color); border-radius:14px; padding:3px 8px; background:var(--card-background-color); color:var(--primary-text-color); cursor:pointer; }
         .inhalt { flex:1; display:flex; min-height:0; }
         #karte { flex:1; min-width:0; }
+        #karte3d { flex:1; min-width:0; display:none; position:relative; }
+        .drei #karte { display:none; }
+        .drei #karte3d { display:block; }
+        .knopf3d { background:#fff; color:#222; padding:0 8px; height:30px; line-height:30px; font-size:13px; font-weight:600; cursor:pointer; border-radius:4px; box-shadow:0 1px 4px rgba(0,0,0,.35); }
         .seite { width:380px; overflow:auto; border-left:1px solid var(--divider-color); }
-        @media (max-width: 800px) { .inhalt { flex-direction:column; } #karte { flex:none; height:55%; } .seite { width:auto; border-left:none; border-top:1px solid var(--divider-color); flex:1; } }
+        @media (max-width: 800px) { .inhalt { flex-direction:column; } #karte, #karte3d { flex:none; height:55%; } .seite { width:auto; border-left:none; border-top:1px solid var(--divider-color); flex:1; } }
         .gebiet { padding:7px 10px; background:var(--secondary-background-color); border-bottom:1px solid var(--divider-color); display:flex; gap:8px; align-items:center; cursor:pointer; position:sticky; top:0; z-index:1; }
         .gebiet .name { font-weight:600; flex:1; }
         .zeile { padding:6px 10px 6px 24px; border-bottom:1px solid var(--divider-color); cursor:pointer; display:flex; gap:8px; align-items:flex-start; }
@@ -288,6 +330,7 @@ class LanglaufKarteCard extends HTMLElement {
         </div>
         <div class="inhalt">
           <div id="karte"></div>
+          <div id="karte3d"></div>
           <div class="seite" id="seite"><div class="leer">Lade Daten …</div></div>
         </div>
       </ha-card>`;
@@ -412,11 +455,27 @@ class LanglaufKarteCard extends HTMLElement {
       return b;
     };
     voll.addTo(this._karte);
+    const drei = L.control({ position: "topright" });
+    drei.onAdd = () => {
+      const b = L.DomUtil.create("div", "knopf3d");
+      b.title = "3D-Winterkarte mit Relief";
+      b.textContent = "🏔 3D";
+      L.DomEvent.disableClickPropagation(b);
+      b.addEventListener("click", () => this._dreiD(true));
+      return b;
+    };
+    drei.addTo(this._karte);
+    try {
+      if (localStorage.getItem("langlauf_3d") === "1") setTimeout(() => this._dreiD(true), 500);
+    } catch (e) {
+      /* egal */
+    }
     this._escHandler = (e) => {
       if (e.key === "Escape" && this._root.querySelector("ha-card.vollbild")) this._vollbild(this._root.querySelector(".vollknopf"));
     };
     window.addEventListener("keydown", this._escHandler);
     new ResizeObserver(() => this._karte && this._karte.invalidateSize()).observe(el);
+    new ResizeObserver(() => this._3d?.map?.resize()).observe(this._root.getElementById("karte3d"));
   }
 
   async _ladeDaten() {
@@ -760,7 +819,7 @@ class LanglaufKarteCard extends HTMLElement {
       <div class="raster" style="margin:0">
         <b>💶 Loipengebühr</b><span>${p.gebuehr ? `${kostet ? "⚠️ " : ""}${esc(p.gebuehr)}${p.gebuehr_quelle ? `<div class="klein">Quelle: ${p.gebuehr_url ? `<a href="${esc(p.gebuehr_url)}" target="_blank" rel="noopener noreferrer">${esc(p.gebuehr_quelle)}</a>` : esc(p.gebuehr_quelle)}</div>` : ""}` : `keine Gebühr bekannt <span class="klein">(die meisten Allgäuer Loipen sind frei)</span>`}</span>
         <b>🅿️ Parken</b><span>${park.length ? esc([...new Set(park)].join(" · ")) : "–"}</span>
-        <b>🏷️ Wellpass</b><span>${p.wellpass === true ? `✅ Partner${p.wellpass_hinweis ? ` – ${esc(p.wellpass_hinweis)}` : ""}` : `nicht als Partner bekannt`}</span>
+        <b>🏷️ Wellpass</b><span>${p.wellpass === true ? `✅ gilt hier als Loipenticket${p.wellpass_hinweis ? `<div class="klein">${esc(p.wellpass_hinweis)}${p.wellpass_url ? ` · <a href="${esc(p.wellpass_url)}" target="_blank" rel="noopener noreferrer">Studiosuche</a>` : ""}</div>` : ""}` : `nicht als Partner bekannt`}</span>
       </div>
     </div>`;
   }
@@ -912,6 +971,123 @@ class LanglaufKarteCard extends HTMLElement {
   }
 
   // ------------------------------------------------------------------ Filter
+  // ------------------------------------------------------------ 3D-Winterkarte
+  async _dreiD(an) {
+    const karte = this._root.querySelector("ha-card");
+    try {
+      localStorage.setItem("langlauf_3d", an ? "1" : "0");
+    } catch (e) {
+      /* egal */
+    }
+    if (!an) {
+      if (this._3d?.map) {
+        const c = this._3d.map.getCenter();
+        this._karte.setView([c.lat, c.lng], Math.round(this._3d.map.getZoom() + 1));
+      }
+      karte.classList.remove("drei");
+      this._3d = { ...(this._3d || {}), an: false };
+      setTimeout(() => this._karte.invalidateSize(), 60);
+      return;
+    }
+    karte.classList.add("drei");
+    this._3d = { ...(this._3d || {}), an: true };
+    const ml = await ladeMaplibre();
+    const c = this._karte.getCenter();
+    if (!this._3d.map) {
+      const stil = winterStil(await (await fetch(ML_STIL)).json());
+      const map = new ml.Map({
+        container: this._root.getElementById("karte3d"),
+        style: stil,
+        center: [c.lng, c.lat],
+        zoom: Math.max(1, this._karte.getZoom() - 1),
+        pitch: 55,
+        bearing: -15,
+        maxPitch: 80,
+        attributionControl: false,
+      });
+      this._3d.map = map;
+      map.addControl(new ml.NavigationControl({ visualizePitch: true }), "top-left");
+      map.addControl(new ml.AttributionControl({ compact: true, customAttribution: "Relief: Terrain Tiles (Mapzen/AWS) · Karte: OpenFreeMap, © OpenMapTiles, © OpenStreetMap-Mitwirkende" }), "bottom-right");
+      const zurueck = document.createElement("div");
+      zurueck.className = "knopf3d";
+      zurueck.textContent = "2D";
+      zurueck.title = "Zurück zur 2D-Karte";
+      zurueck.style.cssText = "position:absolute;top:10px;right:10px;z-index:5";
+      zurueck.addEventListener("click", () => this._dreiD(false));
+      this._root.getElementById("karte3d").appendChild(zurueck);
+      map.on("load", () => {
+        const dem = { type: "raster-dem", tiles: [ML_DEM], tileSize: 256, encoding: "terrarium", maxzoom: 14 };
+        map.addSource("dem", dem);
+        map.addSource("dem3d", dem);
+        const vor = map.getStyle().layers.find((l) => l.type === "line" || l.type === "symbol")?.id;
+        map.addLayer({ id: "relief", type: "hillshade", source: "dem", paint: {
+          "hillshade-shadow-color": "#5f7186", "hillshade-highlight-color": "#ffffff", "hillshade-accent-color": "#8fa3b8", "hillshade-exaggeration": 0.6 } }, vor);
+        map.setTerrain({ source: "dem3d", exaggeration: 1.4 });
+        if (map.setSky) map.setSky({ "sky-color": "#bcd7ee", "horizon-color": "#ffffff", "fog-color": "#ffffff", "sky-horizon-blend": 0.6, "horizon-fog-blend": 0.7, "fog-ground-blend": 0.5 });
+        const leer = { type: "FeatureCollection", features: [] };
+        for (const q of ["hervor", "loipen", "punkte"]) map.addSource(q, { type: "geojson", data: leer });
+        map.addLayer({ id: "hervor", type: "line", source: "hervor", paint: { "line-color": "#f4b400", "line-width": 11, "line-opacity": 0.55 }, layout: { "line-cap": "round", "line-join": "round" } });
+        map.addLayer({ id: "loipen-rand", type: "line", source: "loipen", paint: { "line-color": "#ffffff", "line-width": ["interpolate", ["linear"], ["zoom"], 9, 3, 14, 8] }, layout: { "line-cap": "round", "line-join": "round" } });
+        map.addLayer({ id: "loipen", type: "line", source: "loipen", filter: ["!", ["get", "kl"]], paint: { "line-color": ["get", "farbe"], "line-width": ["interpolate", ["linear"], ["zoom"], 9, 2, 14, 5] }, layout: { "line-cap": "round", "line-join": "round" } });
+        map.addLayer({ id: "loipen-kl", type: "line", source: "loipen", filter: ["get", "kl"], paint: { "line-color": ["get", "farbe"], "line-width": ["interpolate", ["linear"], ["zoom"], 9, 2, 14, 5], "line-dasharray": [2, 1.5] } });
+        map.addLayer({ id: "punkte", type: "circle", source: "punkte", paint: { "circle-radius": ["interpolate", ["linear"], ["zoom"], 8, 3.5, 14, 7], "circle-color": ["get", "farbe"], "circle-stroke-color": "#ffffff", "circle-stroke-width": 1.5 } });
+        for (const ebene of ["loipen", "loipen-kl", "punkte"]) {
+          map.on("click", ebene, (e) => {
+            const lp = e.features?.[0]?.properties?.lp;
+            if (lp) this._zeigeLoipe(lp, false);
+          });
+          map.on("mouseenter", ebene, () => (map.getCanvas().style.cursor = "pointer"));
+          map.on("mouseleave", ebene, () => (map.getCanvas().style.cursor = ""));
+        }
+        this._3d.bereit = true;
+        this._dreiDDaten();
+        if (this._ansicht?.art === "loipe") this._dreiDHervor(this._ansicht.id, false);
+      });
+    } else {
+      this._3d.map.jumpTo({ center: [c.lng, c.lat], zoom: Math.max(1, this._karte.getZoom() - 1) });
+      setTimeout(() => this._3d.map.resize(), 60);
+      this._dreiDDaten();
+    }
+  }
+
+  _dreiDDaten() {
+    const map = this._3d?.map;
+    if (!map || !this._3d.bereit || !this._daten) return;
+    const linien = [];
+    for (const w of this._geometrie?.wege || []) {
+      const l = w.lp && this._loipen[w.lp];
+      if (!l || !this._wegSichtbar(w)) continue;
+      linien.push({ type: "Feature", properties: { lp: w.lp, farbe: FARBE[l.status] || "#8a8f98", kl: w.g === "classic" },
+        geometry: { type: "LineString", coordinates: w.c.map(([la, lo]) => [lo, la]) } });
+    }
+    const punkte = (this._daten.loipen || []).filter((l) => l.lat != null && this._loipeSichtbar(l)).map((l) => ({
+      type: "Feature", properties: { lp: l.id, farbe: FARBE[l.status] || "#8a8f98" }, geometry: { type: "Point", coordinates: [l.lon, l.lat] } }));
+    map.getSource("loipen")?.setData({ type: "FeatureCollection", features: linien });
+    map.getSource("punkte")?.setData({ type: "FeatureCollection", features: punkte });
+  }
+
+  _dreiDHervor(lid, zoomen) {
+    const map = this._3d?.map;
+    if (!map || !this._3d.bereit) return;
+    const wege = lid ? (this._geometrie?.wege || []).filter((w) => w.lp === lid) : [];
+    map.getSource("hervor")?.setData({ type: "FeatureCollection", features: wege.map((w) => ({ type: "Feature", properties: {}, geometry: { type: "LineString", coordinates: w.c.map(([la, lo]) => [lo, la]) } })) });
+    if (zoomen && lid) {
+      const l = this._loipen[lid];
+      const pkte = wege.flatMap((w) => w.c).concat(l?.lat != null ? [[l.lat, l.lon]] : []);
+      this._passend(pkte, 15);
+    }
+  }
+
+  // Ausschnitt auf Punkte [[lat, lon], …] setzen – auf der gerade aktiven Karte
+  _passend(pkte, maxZoom = 14) {
+    if (!pkte.length) return;
+    if (this._3d?.an && this._3d.map) {
+      const lats = pkte.map((p) => p[0]), lons = pkte.map((p) => p[1]);
+      this._3d.map.fitBounds([[Math.min(...lons), Math.min(...lats)], [Math.max(...lons), Math.max(...lats)]], { padding: 50, maxZoom: maxZoom - 1, pitch: 55, duration: 900 });
+    } else if (pkte.length > 1) this._karte.fitBounds(pkte, { maxZoom, padding: [30, 30] });
+    else this._karte.setView(pkte[0], maxZoom);
+  }
+
   _vollbild(knopf) {
     const karte = this._root.querySelector("ha-card");
     const an = !karte.classList.contains("vollbild");
@@ -920,7 +1096,10 @@ class LanglaufKarteCard extends HTMLElement {
       knopf.textContent = an ? "✕" : "⛶";
       knopf.title = an ? "Vollbild beenden" : "Karte im Vollbild";
     }
-    setTimeout(() => this._karte.invalidateSize(), 80);
+    setTimeout(() => {
+      this._karte.invalidateSize();
+      this._3d?.map?.resize();
+    }, 80);
   }
   _filterAktiv() {
     const f = this._filter || {};
@@ -934,7 +1113,7 @@ class LanglaufKarteCard extends HTMLElement {
     this._zeichnen();
     if (this._suche.length >= 3) {
       const pkte = (this._daten.loipen || []).filter((l) => this._loipeSichtbar(l) && l.lat != null).map((l) => [l.lat, l.lon]);
-      if (pkte.length) this._karte.fitBounds(pkte, { maxZoom: 13, padding: [40, 40] });
+      if (pkte.length) this._passend(pkte, 13);
     }
   }
   _passtSuche(l) {
@@ -1044,6 +1223,7 @@ class LanglaufKarteCard extends HTMLElement {
     if (!this._daten || !this._karte) return;
     this._zeichnePunkte();
     this._zeichneWege();
+    this._dreiDDaten();
     this._seiteZeichnen();
   }
 
@@ -1127,6 +1307,7 @@ class LanglaufKarteCard extends HTMLElement {
   _hervorheben(lid) {
     const L = this._L;
     this._hervorEbene.clearLayers();
+    this._dreiDHervor(lid, false);
     if (!lid || !this._geometrie?.wege) return null;
     const linien = this._geometrie.wege.filter((w) => w.lp === lid).map((w) => w.c);
     const v = this._loipen[lid]?.verlauf_vorschlag;
@@ -1223,7 +1404,7 @@ class LanglaufKarteCard extends HTMLElement {
                 <div class="name">${esc(l.titel)}</div>
                 <div class="klein">${hatSk(l) ? `Skating ${kmL(l.skating_km)}` : "nur klassisch"}${hatKl(l) ? ` · Klassisch ${kmL(l.klassisch_km)}` : ""}${l.schwierigkeit ? ` · ${esc(l.schwierigkeit)}` : ""}${l.hoehe?.stufe ? ` · ${profilText(l.hoehe)}` : ""}${l.sonne?.stufe ? ` · ${sonneText(l.sonne)}` : ""}</div>
                 ${l.gelaufen_von?.length ? `<div class="klein">👣 gelaufen: ${esc(l.gelaufen_von.join(", "))}</div>` : ""}
-                ${gebuehrPflichtig(this._daten.gebiete[l.gebiet]) ? `<div class="klein">💶 Loipengebühr</div>` : ""}
+                ${gebuehrPflichtig(this._daten.gebiete[l.gebiet]) ? `<div class="klein">💶 Loipengebühr${this._daten.gebiete[l.gebiet]?.praktisch?.wellpass ? " · 🏷️ mit Wellpass frei" : ""}</div>` : ""}
                 <div class="klein">${fahrText(l)}${fahrText(l) ? " · " : ""}<span title="${esc(l.genau_text)}">${GENAU_SYMBOL[l.genau] || ""} ${l.genau === "ortsmitte" ? "Start ungefähr (Ortsmitte)" : l.genau === "ortsteil" ? "Start ungefähr (Ortsteil)" : "Start bekannt"}</span></div>
               </div>
               <span class="badge" style="background:${FARBE[l.status]};opacity:${l.vertrauen >= 0.7 ? 1 : 0.7}" title="Vertrauen ${prozent(l.vertrauen)}">${l.widerspruch?.length ? "⚠️ " : ""}${esc(l.status_text)}</span>
@@ -1261,9 +1442,8 @@ class LanglaufKarteCard extends HTMLElement {
     }
     for (const w of this._geometrie?.wege || []) if (w.lp && ids.has(w.lp)) for (const p of w.c) pkte.push(p);
     const g = this._daten.gebiete[gk];
-    if (pkte.length > 1) this._karte.fitBounds(pkte, { maxZoom: 14, padding: [30, 30] });
-    else if (pkte.length) this._karte.setView(pkte[0], 14);
-    else if (g?.lat != null) this._karte.setView([g.lat, g.lon], 12);
+    if (pkte.length) this._passend(pkte, 14);
+    else if (g?.lat != null) this._passend([[g.lat, g.lon]], 12);
   }
 
   async _favorit(key) {
@@ -1385,7 +1565,8 @@ class LanglaufKarteCard extends HTMLElement {
     });
     const grenzen = this._hervorheben(lid);
     if (zoomen) {
-      if (grenzen && l.lat != null) this._karte.fitBounds(grenzen.extend([l.lat, l.lon]), { maxZoom: 15, padding: [30, 30] });
+      if (this._3d?.an) this._dreiDHervor(lid, true);
+      else if (grenzen && l.lat != null) this._karte.fitBounds(grenzen.extend([l.lat, l.lon]), { maxZoom: 15, padding: [30, 30] });
       else if (l.lat != null) this._karte.setView([l.lat, l.lon], Math.max(this._karte.getZoom(), 14));
     }
   }
