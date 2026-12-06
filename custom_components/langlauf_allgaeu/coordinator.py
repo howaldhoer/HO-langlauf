@@ -744,7 +744,8 @@ class LanglaufCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 if alt and alt.get("url") == l["gpx"] and alt.get("stand"):
                     alter = dt_util.utcnow() - dt_util.parse_datetime(alt["stand"])
                     # erfolgreich: 30 Tage behalten; fehlgeschlagen: nach 1 Tag erneut versuchen
-                    if alter.days < (30 if alt.get("c") else 1):
+                    alt_format = not alt.get("c") and "fehler" not in alt  # vor 0.6.3 ohne Diagnose gespeichert
+                    if not alt_format and alter.days < (30 if alt.get("c") else 1):
                         continue
                 fehler = None
                 punkte: list = []
