@@ -40,6 +40,7 @@ from .const import (
 )
 from .quellen import allgaeu_de as ad
 from .quellen import intermaps as im
+from .quellen import wetter as wt
 from .quellen import loipen_allgaeu as la
 from .quellen import loipenportal as lp
 
@@ -764,6 +765,48 @@ class LanglaufCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         finally:
             self._gpx_laeuft = False
 
+    # ------------------------------------------------------------ Wetter (Open-Meteo)
+    def wetter_faellig(self) -> bool:
+        stand = (self.daten.get("wetter") or {}).get("abgerufen_am")
+        return not stand or (dt_util.utcnow() - dt_util.parse_datetime(stand)).total_seconds() > 3 * 3600
+
+    def _gebiet_hoehe(self, gkey: str) -> float | None:
+        """Typische Starthöhe der Loipen im Gebiet (Median), sonst Modellhöhe."""
+        hoehen = sorted(l["starthoehe_m"] for l in self.daten["loipen"].get(gkey, []) if l.get("starthoehe_m"))
+        return hoehen[len(hoehen) // 2] if hoehen else None
+
+    async def async_wetter_aktualisieren(self) -> None:
+        q = self.daten["quellen"].setdefault("wetter", {})
+        q["letzter_versuch"] = dt_util.utcnow().isoformat()
+        keys = [k for k, g in self.daten["gebiete"].items() if g.get("lat") is not None]
+        if not keys:
+            return
+        orte = [(self.daten["gebiete"][k]["lat"], self.daten["gebiete"][k]["lon"], self._gebiet_hoehe(k)) for k in keys]
+        try:
+            async with self._session.get(
+                wt.URL, params=wt.parameter(orte), headers={"User-Agent": USER_AGENT},
+                timeout=aiohttp.ClientTimeout(total=60),
+            ) as antwort:
+                if antwort.status != 200:
+                    raise ValueError(f"HTTP {antwort.status}: {(await antwort.text())[:200]}")
+                daten = await antwort.json(content_type=None)
+            if isinstance(daten, dict):
+                daten = [daten]
+            if len(daten) != len(keys):
+                raise ValueError(f"{len(daten)} statt {len(keys)} Orte in der Antwort")
+            jetzt = self._jetzt_lokal()
+            self.daten["wetter"] = {
+                "abgerufen_am": dt_util.utcnow().isoformat(),
+                "namensnennung": wt.NAMENSNENNUNG,
+                "gebiete": {k: wt.auswerten(d, jetzt) for k, d in zip(keys, daten)},
+            }
+            q.update({"letzter_erfolg": self.daten["wetter"]["abgerufen_am"], "fehler": None})
+        except Exception as err:  # noqa: BLE001
+            _LOGGER.warning("Open-Meteo nicht abrufbar: %s", err)
+            q["fehler"] = str(err)[:300]
+        await self._store.async_save(self.daten)
+        self._melden()
+
     async def _quelle_intermaps(self) -> None:
         q = self.daten["quellen"].setdefault("intermaps", {})
         q["letzter_versuch"] = dt_util.utcnow().isoformat()
@@ -1225,6 +1268,7 @@ class LanglaufCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 "klassisch_km_gesamt": round(sum((l.get("klassisch_km") or 0) for l in liste), 1),
                 "skating_km_gespurt": st.get("skating_km_gespurt"),
                 "klassisch_km_gespurt": st.get("klassisch_km_gespurt"),
+                "wetter": (self.daten.get("wetter") or {}).get("gebiete", {}).get(key),
             }
         return {
             "stand": dt_util.utcnow().isoformat(),
@@ -1235,6 +1279,8 @@ class LanglaufCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             "quellen": self.daten["quellen"],
             "quellen_namen": {k: v["name"] for k, v in zf.QUELLEN.items()},
             "geometrie_stand": self.geometrie.get("abgerufen_am"),
+            "wetter_stand": (self.daten.get("wetter") or {}).get("abgerufen_am"),
+            "wetter_namensnennung": wt.NAMENSNENNUNG,
         }
 
     def geometrie_daten(self) -> list[dict]:

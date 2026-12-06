@@ -68,3 +68,11 @@ clientseitigen Schlüssel) frisch aus dem HTML der Schneebericht-Seite und stell
 Anfrage wie das Widget. Der Schlüssel steht nirgends im Code und wird in Fehlermeldungen
 unkenntlich gemacht. GPX-Strecken werden nur von download.eberl-online.net geladen
 (je Strecke höchstens alle 30 Tage, 1 s Pause); Outdooractive-Strecken werden nur verlinkt.
+
+## Wetter und Schnee (Schritt 3)
+
+Je Gebiet von [Open-Meteo](https://open-meteo.com) (kostenlos, ohne Schlüssel, CC BY 4.0), eine
+Anfrage für alle Gebiete alle 3 Stunden. Die Höhe wird auf die typische Starthöhe der Loipen
+im Gebiet gesetzt. Angezeigt werden Temperatur, Schneehöhe (Modellwert, keine Messung),
+Neuschnee 24 h / 3 Tage, Regen auf Schnee, Prognose 3 Tage und vorsichtige Hinweise.
+Wetter ersetzt keine Loipenmeldung – es hilft nur bei der Einschätzung.

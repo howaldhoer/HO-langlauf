@@ -99,6 +99,14 @@ async def async_setup_entry(hass: HomeAssistant, entry: LanglaufConfigEntry) -> 
         )
     )
 
+    async def _wetter(_now) -> None:
+        await coordinator.async_wetter_aktualisieren()
+
+    # Wetter alle 3 Stunden (Open-Meteo, eine Anfrage für alle Gebiete)
+    entry.async_on_unload(
+        async_track_time_change(hass, _wetter, hour=list(range(0, 24, 3)), minute=20, second=0)
+    )
+
     async def _start() -> None:
         # Beim Start nur abrufen, wenn der letzte Erfolg länger als 4 h her ist
         erfolg = coordinator.daten["quellen"].get("loipen_allgaeu", {}).get("letzter_erfolg")
@@ -106,6 +114,8 @@ async def async_setup_entry(hass: HomeAssistant, entry: LanglaufConfigEntry) -> 
             await coordinator.async_status_aktualisieren()
         if coordinator.geometrie_faellig():
             await coordinator.async_geometrie_aktualisieren()
+        if coordinator.wetter_faellig():
+            await coordinator.async_wetter_aktualisieren()
         await coordinator.async_allgaeu_strecken()
         await coordinator.async_startpunkte()
 

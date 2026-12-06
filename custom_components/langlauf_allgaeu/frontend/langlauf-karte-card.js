@@ -473,7 +473,7 @@ class LanglaufKarteCard extends HTMLElement {
         return `<div class="gebiet" data-gebiet="${esc(gk)}">
             <span class="pfeil">${offen ? "▼" : "▶"}</span>
             <span class="stern ${g.favorit ? "an" : ""}" data-stern="${esc(gk)}" title="Gebiet als Favorit">${g.favorit ? "★" : "☆"}</span>
-            <span class="name">${esc(g.name)} <span class="klein">(${liste.length} Loipen${skating ? `, ${skating} Skating gespurt` : ""})</span></span>
+            <span class="name">${esc(g.name)} <span class="klein">(${liste.length} Loipen${skating ? `, ${skating} Skating gespurt` : ""})</span>${g.wetter ? ` <span class="klein" title="Wetter laut Open-Meteo, Schnee als Modellwert">${g.wetter.temperatur != null ? `${Math.round(g.wetter.temperatur)} °C` : ""}${g.wetter.schneehoehe_cm != null ? ` · ❄️ ${g.wetter.schneehoehe_cm} cm` : ""}${(g.wetter.neuschnee_24h_cm || 0) >= 1 ? ` · +${Math.round(g.wetter.neuschnee_24h_cm)} cm neu` : ""}</span>` : ""}</span>
             <span class="badge" style="background:${FARBE[g.status]};opacity:${g.frische === "aktuell" ? 1 : 0.65}">${esc(g.status_text)}</span>
           </div>` +
           (offen
@@ -515,6 +515,26 @@ class LanglaufKarteCard extends HTMLElement {
     await this._hass.callService("langlauf_allgaeu", "favorit_setzen", { gebiet: key, favorit: !ziel.favorit });
     ziel.favorit = !ziel.favorit;
     this._zeichnen();
+  }
+
+  _wetterBlock(g) {
+    const w = g.wetter;
+    if (!w) return "";
+    const grad = (v) => (v == null ? "–" : `${Number(v).toLocaleString("de-DE", { maximumFractionDigits: 1 })} °C`);
+    const cm = (v) => (v == null ? "–" : `${Math.round(v)} cm`);
+    const prog = (w.prognose || [])
+      .map((p) => `<td><b>${esc(p.tag)}</b><br>${grad(p.tmin).replace(" °C", "")}/${grad(p.tmax)}<br>${p.schnee_cm >= 0.5 ? `❄️ ${cm(p.schnee_cm)}` : p.regen_mm >= 1 ? `🌧 ${Math.round(p.regen_mm)} mm` : "–"}</td>`)
+      .join("");
+    return `<h3 style="font-size:.95em;margin:12px 0 0">Wetter und Schnee${w.hoehe_m ? ` (auf ${Math.round(w.hoehe_m)} m)` : ""}</h3>
+      <div class="raster">
+        <b>Jetzt</b><span>${grad(w.temperatur)}${w.wetter ? `, ${esc(w.wetter)}` : ""}</span>
+        <b>Schneehöhe</b><span>${cm(w.schneehoehe_cm)} <span class="klein">(Modellwert, keine Messung)</span></span>
+        <b>Neuschnee</b><span>24 h: ${cm(w.neuschnee_24h_cm)} · 3 Tage: ${cm(w.neuschnee_72h_cm)}</span>
+        <b>Letzte 24 h</b><span>${grad(w.tmin_24h)} bis ${grad(w.tmax_24h)}${w.regen_48h_mm >= 1 ? ` · Regen 48 h: ${Math.round(w.regen_48h_mm)} mm` : ""}</span>
+      </div>
+      ${(w.hinweise || []).length ? `<div class="hinweis" style="margin:4px 0">${w.hinweise.map((h) => `• ${esc(h)}`).join("<br>")}</div>` : ""}
+      ${prog ? `<table style="text-align:center"><tr>${prog}</tr></table>` : ""}
+      <div class="klein" style="opacity:.7">${esc(this._daten?.wetter_namensnennung || "Open-Meteo.com")}</div>`;
   }
 
   _gebietBlock(g) {
@@ -566,6 +586,7 @@ class LanglaufKarteCard extends HTMLElement {
         )
         .join("")}</table>` : `<div class="klein" style="margin-top:8px">Keine Meldung aus einer Quelle.</div>`}
       ${l.beschreibung ? `<div class="klein" style="margin:6px 0">${esc(l.beschreibung)}</div>` : ""}
+      ${this._wetterBlock(g)}
       <h3 style="font-size:.95em;margin:12px 0 0">Gebiet ${esc(g.name)} (loipen-allgaeu.de)</h3>
       ${this._gebietBlock(g)}
       <div class="hinweis">⭐ = entscheidende Meldung: die frischeste, wobei weniger verlässliche Quellen einen Zeitabzug bekommen (loipen-allgaeu.de 6 h, Hörnerdörfer 12 h). Meldungen älter als 7 Tage zählen als unbekannt.<br>
@@ -598,6 +619,7 @@ class LanglaufKarteCard extends HTMLElement {
       <h2><span class="stern ${g.favorit ? "an" : ""}" id="stern">${g.favorit ? "★" : "☆"}</span>${esc(g.name)}</h2>
       <span class="badge" style="background:${FARBE[g.status]}">${esc(g.status_text)}</span>
       ${this._gebietBlock(g)}
+      ${this._wetterBlock(g)}
       ${g.beschreibung ? `<div class="klein" style="margin:6px 0">${esc(g.beschreibung)}</div>` : ""}
       <table><tr><th>Loipe</th><th>Skating</th><th>Klassisch</th><th>Start</th></tr>
       ${liste

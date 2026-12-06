@@ -99,6 +99,16 @@ class GebietSensor(_Basis):
         return st.get("skating_km_gespurt")
 
     @property
+    def _wetter(self) -> dict[str, Any]:
+        w = (self.coordinator.daten.get("wetter") or {}).get("gebiete", {}).get(self._key) or {}
+        return {
+            "temperatur": w.get("temperatur"),
+            "schneehoehe_modell_cm": w.get("schneehoehe_cm"),
+            "neuschnee_24h_cm": w.get("neuschnee_24h_cm"),
+            "neuschnee_72h_cm": w.get("neuschnee_72h_cm"),
+            "wetter_hinweise": w.get("hinweise") or [],
+        }
+
     def extra_state_attributes(self) -> dict[str, Any]:
         g = self.coordinator.daten["gebiete"].get(self._key, {})
         st = self.coordinator.gebiet_status(self._key)
@@ -115,6 +125,7 @@ class GebietSensor(_Basis):
             "quellen": st.get("quellen"),
             "km_gesamt": g.get("km_gesamt"),
             "schneehoehe_cm": m.get("schneehoehe_cm"),
+            **self._wetter(),
             "hoehe": (
                 None
                 if not g.get("hoehe_min")
@@ -202,6 +213,8 @@ class LetzteAktualisierungSensor(_Basis):
             "osm_fehler": q.get("osm", {}).get("fehler"),
             "loipenportal_stand": q.get("loipenportal", {}).get("letzter_erfolg"),
             "loipenportal_fehler": q.get("loipenportal", {}).get("fehler"),
+            "wetter_stand": q.get("wetter", {}).get("letzter_erfolg"),
+            "wetter_fehler": q.get("wetter", {}).get("fehler"),
             "allgaeu_de_stand": q.get("allgaeu_de", {}).get("letzter_erfolg"),
             "allgaeu_de_fehler": q.get("allgaeu_de", {}).get("fehler"),
             "allgaeu_de_anzahl": q.get("allgaeu_de", {}).get("anzahl"),
