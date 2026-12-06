@@ -51,7 +51,9 @@ function datumText(iso) {
   if (!iso) return "–";
   return new Date(iso).toLocaleString("de-DE", { day: "2-digit", month: "2-digit", year: "numeric", hour: "2-digit", minute: "2-digit" });
 }
-const gespurtSymbol = (v) => (v === true ? "✅" : v === false ? "❌" : "❔");
+// Bei veralteter/fehlender Gebietsmeldung sind Einzelangaben nicht belastbar -> ❔
+const gespurtSymbol = (v, frische) =>
+  frische === "veraltet" || frische === "keine" ? "❔" : v === true ? "✅" : v === false ? "❌" : "❔";
 
 class LanglaufKarteCard extends HTMLElement {
   setConfig(config) {
@@ -509,8 +511,8 @@ class LanglaufKarteCard extends HTMLElement {
       <h2><span class="stern ${l.favorit ? "an" : ""}" id="stern">${l.favorit ? "★" : "☆"}</span>${esc(l.titel)}</h2>
       <span class="badge" style="background:${FARBE[l.status]}">${esc(l.status_text)}</span>
       <div class="raster">
-        <b>Skating</b><span>${l.skating_km ? `${gespurtSymbol(l.skating_gespurt)} ${km(l.skating_km)}` : "keine Skating-Spur"}</span>
-        <b>Klassisch</b><span>${l.klassisch_km ? `${gespurtSymbol(l.klassisch_gespurt)} ${km(l.klassisch_km)}` : "–"}</span>
+        <b>Skating</b><span>${l.skating_km ? `${gespurtSymbol(l.skating_gespurt, g.frische)} ${km(l.skating_km)}` : "keine Skating-Spur"}</span>
+        <b>Klassisch</b><span>${l.klassisch_km ? `${gespurtSymbol(l.klassisch_gespurt, g.frische)} ${km(l.klassisch_km)}` : "–"}</span>
         <b>Schwierigkeit</b><span>${esc(l.schwierigkeit || "–")}</span>
         <b>Höhenunterschied</b><span>${l.max_hoehendiff_m != null ? `max. ${l.max_hoehendiff_m} m` : "–"}</span>
         <b>Starthöhe</b><span>${l.starthoehe_m != null ? `${l.starthoehe_m} m` : "–"}</span>
@@ -558,8 +560,8 @@ class LanglaufKarteCard extends HTMLElement {
         .map(
           (l) => `<tr class="klick" data-loipe="${esc(l.id)}">
             <td><b>${esc(l.titel)}</b><div class="klein">${esc(l.schwierigkeit || "")}</div></td>
-            <td>${l.skating_km ? `${gespurtSymbol(l.skating_gespurt)} ${km(l.skating_km)}` : "–"}</td>
-            <td>${l.klassisch_km ? `${gespurtSymbol(l.klassisch_gespurt)} ${km(l.klassisch_km)}` : "–"}</td>
+            <td>${l.skating_km ? `${gespurtSymbol(l.skating_gespurt, g.frische)} ${km(l.skating_km)}` : "–"}</td>
+            <td>${l.klassisch_km ? `${gespurtSymbol(l.klassisch_gespurt, g.frische)} ${km(l.klassisch_km)}` : "–"}</td>
             <td title="${esc(l.genau_text)}">${GENAU_SYMBOL[l.genau] || ""}</td></tr>`
         )
         .join("")}</table>
