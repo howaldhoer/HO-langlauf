@@ -623,7 +623,8 @@ class LanglaufKarteCard extends HTMLElement {
       </div>
       ${(w.hinweise || []).length ? `<div class="hinweis" style="margin:4px 0">${w.hinweise.map((h) => `• ${esc(h)}`).join("<br>")}</div>` : ""}
       ${prog ? `<table style="text-align:center"><tr>${prog}</tr></table>` : ""}
-      <div class="klein" style="opacity:.7">${esc(this._daten?.wetter_namensnennung || "Open-Meteo.com")}</div>`;
+      <div class="klein" style="opacity:.7">${esc(this._daten?.wetter_namensnennung || "Open-Meteo.com")}</div>
+      ${(g.webcams || []).length ? `<div style="margin-top:6px">📷 <b>Webcams:</b> ${g.webcams.map((c) => `<a href="${esc(c.url)}" target="_blank" rel="noopener noreferrer">${esc(c.name)}</a>`).join(" · ")}</div>` : ""}`;
   }
 
   _gebietBlock(g) {

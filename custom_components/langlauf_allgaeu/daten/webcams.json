@@ -1,0 +1,28 @@
+{
+ "_hinweis": "Webcam-Links je Gebiet (Gebiets-Kennung -> Liste). Nur Links, keine Bilder übernehmen: die Bilder gehören den jeweiligen Betreibern. Bevorzugt offizielle Seiten (Tourismus, Bergbahn, Gemeinde).",
+ "tannheimer_tal": [
+  {"name": "Tannheimer Tal – alle Webcams (offiziell)", "url": "https://www.tannheimertal.com/en/live/webcams"}
+ ],
+ "oberstdorf": [
+  {"name": "WM-Langlaufarena Ried", "url": "https://www.windy.com/webcams/1398257397"}
+ ],
+ "balderschwang": [
+  {"name": "Balderschwang – Webcams", "url": "https://www.skiresort.info/ski-holiday-in/balderschwang-265/webcams"}
+ ],
+ "nesselwang": [
+  {"name": "Alpspitzbahn Nesselwang – Webcams", "url": "https://skiresort.info/ski-resort/nesselwang-alpspitze-alpspitzbahn/webcams"}
+ ],
+ "bolsterlang": [
+  {"name": "Hörnerbahn Bolsterlang – Webcams", "url": "https://skiresort.info/ski-resort/hoernerbahn-bolsterlang/webcams"}
+ ],
+ "obermaiselstein": [
+  {"name": "Hörnerbahn / Obermaiselstein – Webcams", "url": "https://skiresort.info/ski-resort/hoernerbahn-bolsterlang/webcams"}
+ ],
+ "fischen": [
+  {"name": "Hörnerdörfer – Webcams (Hörnerbahn)", "url": "https://skiresort.info/ski-resort/hoernerbahn-bolsterlang/webcams"}
+ ],
+ "isny_maierhoefen": [
+  {"name": "Isny – Max-Wild-Arena/Felderhalde", "url": "https://www.skiresort.info/ski-resort/max-wild-arenafelderhalde-isny/webcams"},
+  {"name": "Maierhöfen – Iberglift", "url": "https://www.skiresort.info/ski-resort/iberg-riedholz-maierhoefen/webcams"}
+ ]
+}

@@ -117,7 +117,9 @@ class LanglaufCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         self.geometrie = (await self._geo_store.async_load()) or self.geometrie
         self.verlauf = (await self._verlauf_store.async_load()) or self.verlauf
         self.korrekturen = await self.hass.async_add_executor_job(self._korrekturen_lesen)
-        self.eigene_loipen, self.zuordnung_korrekturen = await self.hass.async_add_executor_job(self._eigene_lesen)
+        self.eigene_loipen, self.zuordnung_korrekturen, self.webcams = await self.hass.async_add_executor_job(
+            self._eigene_lesen
+        )
         await self._verorten()
         self._melden()
 
@@ -965,16 +967,16 @@ class LanglaufCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             q["fehler"] = str(err)
 
     @staticmethod
-    def _eigene_lesen() -> tuple[dict, dict]:
+    def _eigene_lesen() -> tuple[dict, dict, dict]:
         basis = Path(__file__).parent / "daten"
         ergebnis = []
-        for datei in ("eigene_loipen.json", "zuordnung.json"):
+        for datei in ("eigene_loipen.json", "zuordnung.json", "webcams.json"):
             try:
                 roh = json.loads((basis / datei).read_text(encoding="utf-8"))
             except (OSError, ValueError):
                 roh = {}
             ergebnis.append({k: v for k, v in roh.items() if not k.startswith("_")})
-        return ergebnis[0], ergebnis[1]
+        return ergebnis[0], ergebnis[1], ergebnis[2]
 
     # ------------------------------------------------------------ Auswertung
     def _alle_loipen(self) -> list[dict]:
@@ -1467,6 +1469,7 @@ class LanglaufCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 "skating_km_gespurt": st.get("skating_km_gespurt"),
                 "klassisch_km_gespurt": st.get("klassisch_km_gespurt"),
                 "wetter": (self.daten.get("wetter") or {}).get("gebiete", {}).get(key),
+                "webcams": getattr(self, "webcams", {}).get(key, []),
             }
         return {
             "stand": dt_util.utcnow().isoformat(),
