@@ -113,6 +113,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: LanglaufConfigEntry) -> 
             await coordinator.async_geometrie_aktualisieren()
         if coordinator.touren_faellig():
             hass.async_create_background_task(coordinator.async_touren_aktualisieren(), f"{DOMAIN}_touren")
+        await coordinator.async_hoehen_aktualisieren()  # nur neue/geänderte Strecken
 
     entry.async_on_unload(
         async_track_time_change(
@@ -142,6 +143,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: LanglaufConfigEntry) -> 
         else:
             await coordinator.async_allgaeu_strecken()
         await coordinator.async_startpunkte()
+        await coordinator.async_hoehen_aktualisieren()
 
     entry.async_create_background_task(hass, _start(), f"{DOMAIN}_start")
     return True

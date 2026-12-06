@@ -20,7 +20,7 @@ from homeassistant.helpers.update_coordinator import DataUpdateCoordinator
 from homeassistant.util import dt as dt_util
 from pathlib import Path
 
-from . import bewertung, empfehlung, geo, zusammenfuehrung as zf
+from . import bewertung, empfehlung, geo, hoehe as hh, zusammenfuehrung as zf
 from .const import (
     BBOX,
     DOMAIN,
@@ -96,6 +96,8 @@ class LanglaufCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         self._store = Store(hass, 1, f"{DOMAIN}.daten")
         self._geo_store = Store(hass, 1, f"{DOMAIN}.geometrie")
         self._verlauf_store = Store(hass, 1, f"{DOMAIN}.verlauf")
+        self._hoehen_store = Store(hass, 1, f"{DOMAIN}.hoehen")
+        self.hoehen: dict[str, Any] = {"linien": {}}
         self.daten: dict[str, Any] = _leer()
         self.geometrie: dict[str, Any] = {"abgerufen_am": None, "wege": []}
         self.verlauf: dict[str, Any] = {"tage": {}}
@@ -116,6 +118,7 @@ class LanglaufCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             self.daten.setdefault(key, wert)
         self.geometrie = (await self._geo_store.async_load()) or self.geometrie
         self.verlauf = (await self._verlauf_store.async_load()) or self.verlauf
+        self.hoehen = (await self._hoehen_store.async_load()) or self.hoehen
         self.korrekturen = await self.hass.async_add_executor_job(self._korrekturen_lesen)
         self.eigene_loipen, self.zuordnung_korrekturen, self.webcams, self.oa_zuordnung = await self.hass.async_add_executor_job(
             self._eigene_lesen
@@ -924,6 +927,79 @@ class LanglaufCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         hoehen = sorted(l["starthoehe_m"] for l in self.daten["loipen"].get(gkey, []) if l.get("starthoehe_m"))
         return hoehen[len(hoehen) // 2] if hoehen else None
 
+    @staticmethod
+    def _hoehen_schluessel(c: list) -> str:
+        return f"{len(c)}:{c[0][0]:.5f},{c[0][1]:.5f}:{c[-1][0]:.5f},{c[-1][1]:.5f}"
+
+    async def async_hoehen_aktualisieren(self) -> None:
+        """Höhenprofile für alle Loipenverläufe holen (nur fehlende oder geänderte)."""
+        linien = self.hoehen.setdefault("linien", {})
+        q = self.daten["quellen"].setdefault("hoehen", {})
+        auftraege = []
+        for w in self.geometrie_daten():
+            if not w.get("lp") or not w.get("c") or len(w["c"]) < 2:
+                continue
+            key = self._hoehen_schluessel(w["c"])
+            if (linien.get(w["id"]) or {}).get("k") == key:
+                continue
+            pkt, abstand = hh.stuetzpunkte(w["c"])
+            if pkt:
+                auftraege.append((w["id"], key, pkt, abstand))
+        if not auftraege:
+            return
+        _LOGGER.info("Höhenprofile: %s Strecken werden abgefragt", len(auftraege))
+        q["letzter_versuch"] = dt_util.utcnow().isoformat()
+        offen: list = []  # (wid, key, abstand, start, anzahl)
+        alle_pkt: list = []
+        for wid, key, pkt, abstand in auftraege:
+            offen.append((wid, key, abstand, len(alle_pkt), len(pkt)))
+            alle_pkt.extend(pkt)
+        hoehen: list = []
+        try:
+            for i, params in enumerate(hh.abfragen(alle_pkt)):
+                if i:
+                    await asyncio.sleep(1)
+                async with self._session.get(hh.URL, params=params, headers={"User-Agent": USER_AGENT},
+                                             timeout=aiohttp.ClientTimeout(total=60)) as antwort:
+                    if antwort.status != 200:
+                        raise ValueError(f"HTTP {antwort.status}: {(await antwort.text())[:200]}")
+                    hoehen.extend((await antwort.json(content_type=None)).get("elevation") or [])
+            q["fehler"] = None
+        except Exception as err:  # noqa: BLE001
+            _LOGGER.warning("Höhendaten nicht vollständig abrufbar: %s", err)
+            q["fehler"] = str(err)[:300]
+        fertig = 0
+        for wid, key, abstand, start, anzahl in offen:
+            if start + anzahl > len(hoehen):
+                break
+            linien[wid] = {"k": key, "p": hh.profil(hoehen[start:start + anzahl], abstand)}
+            fertig += 1
+        q["letzter_erfolg"] = dt_util.utcnow().isoformat() if fertig else q.get("letzter_erfolg")
+        q["strecken"] = len(linien)
+        await self._hoehen_store.async_save(self.hoehen)
+        self._melden()
+
+    _HOEHEN_VORRANG = ("loipenportal", "outdooractive", "allgaeu_de", "eberl", "outdooractive_community", None)
+
+    def loipen_hoehen(self) -> dict[str, dict]:
+        """Je Loipe ein Höhenprofil aus der verlässlichsten Quelle ihres Verlaufs."""
+        linien = (getattr(self, "hoehen", None) or {}).get("linien", {})
+        gruppen: dict[str, dict] = {}
+        for w in self.geometrie_daten():
+            lid = w.get("lp")
+            e = linien.get(w["id"])
+            if not lid or not e or not e.get("p") or e.get("k") != self._hoehen_schluessel(w["c"]):
+                continue
+            gruppen.setdefault(lid, {}).setdefault(w.get("q"), []).append(e["p"])
+        erg = {}
+        for lid, nach_q in gruppen.items():
+            rang = lambda q_: self._HOEHEN_VORRANG.index(q_) if q_ in self._HOEHEN_VORRANG else 3
+            q_ = min(nach_q, key=rang)
+            p = hh.zusammenfassen(nach_q[q_])
+            if p:
+                erg[lid] = p
+        return erg
+
     async def async_wetter_aktualisieren(self) -> None:
         q = self.daten["quellen"].setdefault("wetter", {})
         q["letzter_versuch"] = dt_util.utcnow().isoformat()
@@ -1536,10 +1612,11 @@ class LanglaufCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 "wetter": (self.daten.get("wetter") or {}).get("gebiete", {}).get(key),
                 "webcams": getattr(self, "webcams", {}).get(key, []),
             }
+        hoehen = self.loipen_hoehen()
         return {
             "stand": dt_util.utcnow().isoformat(),
             "laeuft": self.laeuft,
-            "loipen": list(self.auswertung["loipen"].values()),
+            "loipen": [{**l, "hoehe": hoehen.get(l["id"])} for l in self.auswertung["loipen"].values()],
             "heim": {"lat": self.hass.config.latitude, "lon": self.hass.config.longitude},
             "gebiete": gebiete,
             "quellen": self.daten["quellen"],
@@ -1547,6 +1624,7 @@ class LanglaufCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             "geometrie_stand": self.geometrie.get("abgerufen_am"),
             "wetter_stand": (self.daten.get("wetter") or {}).get("abgerufen_am"),
             "wetter_namensnennung": wt.NAMENSNENNUNG,
+            "hoehen_namensnennung": hh.NAMENSNENNUNG,
         }
 
     def geometrie_daten(self) -> list[dict]:

@@ -79,6 +79,16 @@ const QUELLE_LINIE = { loipenportal: "Loipenportal", allgaeu_de: "allgaeu.de", o
 const gespurtSymbol = (v, frische) =>
   frische === "veraltet" || frische === "keine" ? "❔" : v === true ? "✅" : v === false ? "❌" : "❔";
 
+const PROFIL = { flach: ["🟢", "flach"], wellig: ["🟡", "wellig"], "hügelig": ["🟠", "hügelig"], anspruchsvoll: ["🔴", "anspruchsvoll"] };
+const PROFIL_RANG = { flach: 1, wellig: 2, "hügelig": 3, anspruchsvoll: 4 };
+function profilText(h, lang) {
+  if (!h?.stufe) return lang ? "noch unbekannt (kein Verlauf)" : "";
+  const [sym, t] = PROFIL[h.stufe] || ["", h.stufe];
+  if (!lang) return `${sym} ${t}`;
+  const km = String(h.km).replace(".", ",");
+  return `${sym} ${t} · ${h.auf} Hm auf ${km} km (${String(h.auf_pro_km).replace(".", ",")} Hm/km) · steilstes Stück ${String(h.steil).replace(".", ",")} % · ${h.min}–${h.max} m`;
+}
+
 class LanglaufKarteCard extends HTMLElement {
   setConfig(config) {
     this._config = { hoehe: "calc(100vh - 120px)", ...config };
@@ -103,7 +113,7 @@ class LanglaufKarteCard extends HTMLElement {
   }
 
   _filterLaden() {
-    const standard = { status: STATUS_FILTER.map(([k]) => k), fav: false, maxKm: 0, nurSkating: false, pruefen: false };
+    const standard = { status: STATUS_FILTER.map(([k]) => k), fav: false, maxKm: 0, nurSkating: false, pruefen: false, maxProfil: 0 };
     try {
       return { ...standard, ...(JSON.parse(localStorage.getItem(SPEICHER)) || {}) };
     } catch (e) {
@@ -356,6 +366,7 @@ class LanglaufKarteCard extends HTMLElement {
     if (f.fav && !l.favorit && !g?.favorit) return false;
     if (f.nurSkating && !hatSk(l)) return false;
     if (f.maxKm && (l.entfernung_km == null || l.entfernung_km > f.maxKm)) return false;
+    if (f.maxProfil && !(PROFIL_RANG[l.hoehe?.stufe] <= f.maxProfil)) return false;
     return true;
   }
   _wegSichtbar(w) {
@@ -390,6 +401,9 @@ class LanglaufKarteCard extends HTMLElement {
        <span class="chip ${f.nurSkating ? "an" : ""}" data-skating="1">Nur Skating</span>
        <select id="maxkm" title="Luftlinie ab Zuhause">
          ${[0, 15, 25, 40, 60, 80].map((v) => `<option value="${v}" ${f.maxKm === v ? "selected" : ""}>${v ? `≤ ${v} km Luftlinie` : "Alle Entfernungen"}</option>`).join("")}
+       </select>
+       <select id="maxprofil" title="Geländeprofil aus Höhendaten (nur Loipen mit bekanntem Verlauf)">
+         ${[[0, "Alle Profile"], [1, "⛰ nur flach"], [2, "⛰ bis wellig"], [3, "⛰ bis hügelig"]].map(([v, t]) => `<option value="${v}" ${(f.maxProfil || 0) === v ? "selected" : ""}>${t}</option>`).join("")}
        </select>`;
     el.querySelectorAll("[data-status]").forEach((c) =>
       c.addEventListener("click", () => {
@@ -412,6 +426,10 @@ class LanglaufKarteCard extends HTMLElement {
     });
     el.querySelector("#maxkm").addEventListener("change", (e) => {
       f.maxKm = Number(e.target.value);
+      this._filterGeaendert();
+    });
+    el.querySelector("#maxprofil").addEventListener("change", (e) => {
+      f.maxProfil = Number(e.target.value);
       this._filterGeaendert();
     });
   }
@@ -587,7 +605,7 @@ class LanglaufKarteCard extends HTMLElement {
               <span class="stern ${l.favorit ? "an" : ""}" data-stern="${esc(l.id)}" title="Loipe als Favorit">${l.favorit ? "★" : "☆"}</span>
               <div style="flex:1">
                 <div class="name">${esc(l.titel)}</div>
-                <div class="klein">${hatSk(l) ? `Skating ${kmL(l.skating_km)}` : "nur klassisch"}${hatKl(l) ? ` · Klassisch ${kmL(l.klassisch_km)}` : ""}${l.schwierigkeit ? ` · ${esc(l.schwierigkeit)}` : ""}</div>
+                <div class="klein">${hatSk(l) ? `Skating ${kmL(l.skating_km)}` : "nur klassisch"}${hatKl(l) ? ` · Klassisch ${kmL(l.klassisch_km)}` : ""}${l.schwierigkeit ? ` · ${esc(l.schwierigkeit)}` : ""}${l.hoehe?.stufe ? ` · ${profilText(l.hoehe)}` : ""}</div>
                 <div class="klein">${l.entfernung_km != null ? `${Math.round(l.entfernung_km)} km Luftlinie · ` : ""}<span title="${esc(l.genau_text)}">${GENAU_SYMBOL[l.genau] || ""} ${l.genau === "ortsmitte" ? "Start ungefähr (Ortsmitte)" : l.genau === "ortsteil" ? "Start ungefähr (Ortsteil)" : "Start bekannt"}</span></div>
               </div>
               <span class="badge" style="background:${FARBE[l.status]};opacity:${l.vertrauen >= 0.7 ? 1 : 0.7}" title="Vertrauen ${prozent(l.vertrauen)}">${l.widerspruch?.length ? "⚠️ " : ""}${esc(l.status_text)}</span>
@@ -638,7 +656,7 @@ class LanglaufKarteCard extends HTMLElement {
       </div>
       ${(w.hinweise || []).length ? `<div class="hinweis" style="margin:4px 0">${w.hinweise.map((h) => `• ${esc(h)}`).join("<br>")}</div>` : ""}
       ${prog ? `<table style="text-align:center"><tr>${prog}</tr></table>` : ""}
-      <div class="klein" style="opacity:.7">${esc(this._daten?.wetter_namensnennung || "Open-Meteo.com")}</div>
+      <div class="klein" style="opacity:.7">${esc(this._daten?.wetter_namensnennung || "Open-Meteo.com")} · ${esc(this._daten?.hoehen_namensnennung || "")}</div>
       ${(g.webcams || []).length ? `<div style="margin-top:6px">📷 <b>Webcams:</b> ${g.webcams.map((c) => `<a href="${esc(c.url)}" target="_blank" rel="noopener noreferrer">${esc(c.name)}</a>`).join(" · ")}</div>` : ""}`;
   }
 
@@ -679,7 +697,7 @@ class LanglaufKarteCard extends HTMLElement {
         <b>Skating</b><span>${hatSk(l) ? `${gespurtSymbol(l.skating_gespurt, l.frische)} ${kmL(l.skating_km)}` : "keine Skating-Spur"}</span>
         <b>Klassisch</b><span>${hatKl(l) ? `${gespurtSymbol(l.klassisch_gespurt, l.frische)} ${kmL(l.klassisch_km)}` : "–"}</span>
         <b>Schwierigkeit</b><span>${esc(l.schwierigkeit || "–")}</span>
-        <b>Höhenunterschied</b><span>${l.max_hoehendiff_m != null ? `max. ${l.max_hoehendiff_m} m` : "–"}</span>
+        <b>Geländeprofil</b><span>${profilText(l.hoehe, true)}${l.max_hoehendiff_m != null ? `<div class="klein">Betreiber: max. ${l.max_hoehendiff_m} m Höhenunterschied</div>` : ""}</span>
         <b>Starthöhe</b><span>${l.starthoehe_m != null ? `${l.starthoehe_m} m` : "–"}</span>
         <b>Startpunkt</b><span>${esc(l.startpunkt || "–")}</span>
         <b>Verortung</b><span>${GENAU_SYMBOL[l.genau] || ""} ${esc(l.genau_text)}${l.verortung_quelle ? `<div class="klein">${esc(l.verortung_quelle)}</div>` : ""}</span>
