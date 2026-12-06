@@ -2,13 +2,33 @@
 
 Private Home-Assistant-Integration: Loipen, Loipenstatus und eine interaktive Karte für das Allgäu (inkl. Kempten, Ostallgäu bis Füssen) und angrenzende Gebiete in Österreich. Schwerpunkt: Skating.
 
-## Stand: Version 0.1 (Schritt 1 – Fundament)
+## Stand: Version 0.3 (Schritt 2 – mehrere Quellen)
 
 - **Stammdaten und Status** aller Gebiete von [loipen-allgaeu.de](http://www.loipen-allgaeu.de/): Loipen mit Länge Klassisch/Skating, Schwierigkeit, Höhenunterschied, Startpunkt, Schneehöhe, gespurte km und Meldezeitpunkt
 - **Streckenverläufe** aus OpenStreetMap (Overpass), einmal pro Saison
 - **Sensoren** je Gebiet (gespurte Skating-km) plus Übersicht
 - **Kartenkarte** `custom:langlauf-karte-card` mit Filtern, Favoriten und Details
 - **Verlauf**: ein Tagesschnappschuss je Gebiet für den späteren Saisonvergleich
+
+## Quellen
+
+| Quelle | Ebene | Zeitstempel | Vertrauensabzug |
+|---|---|---|---|
+| Loipenportal (SIS, Betreiberdaten) | je Loipe, inkl. offizieller Verlauf, „zuletzt gespurt“ | je Loipe | 0 h |
+| loipen-allgaeu.de | je Loipe (Flags) | je Gebiet | 6 h |
+| Hörnerdörfer (Intermaps) | je Loipe | nur Seitenstand | 12 h |
+| Eigene Loipen (`daten/eigene_loipen.json`) | Stammdaten | – | – |
+
+Der Loipenbericht von allgaeu.de ist nur über eine Schnittstelle mit eigenem Zugangsschlüssel erreichbar und daher (noch) nicht angebunden.
+
+## Zusammenführung mehrerer Quellen
+
+1. Jede Meldung bleibt mit Quelle, Melde- und Abrufzeitpunkt erhalten.
+2. Es gewinnt die frischeste aussagekräftige Meldung; jede Quelle bekommt dabei einen Zeitabzug (siehe Tabelle).
+3. Widersprechen sich Meldungen, die höchstens 24 h auseinanderliegen, wird das markiert und das Vertrauen sinkt.
+4. Vertrauen 0–100 % aus Alter (≤ 24 h 100 %, ≤ 48 h 85 %, ≤ 7 Tage 50 %), Quelle und Widerspruch.
+5. Mehrere Betreiber-Runden, die bei loipen-allgaeu.de eine Sammel-Loipe sind, werden einzeln angelegt; die Sammel-Loipe erhält eine verdichtete Meldung.
+6. Zuordnung per Namensähnlichkeit, Länge und Lage; Korrekturen in `daten/zuordnung.json`.
 
 ## Grundregeln der Daten
 

@@ -1,0 +1,4 @@
+{
+ "_hinweis": "Manuelle Zuordnung von Quell-Loipen zu eigenen Loipen, falls der Namensabgleich daneben liegt. Schlüssel: '<quelle>:<quell-id>' (loipenportal:<sid> bzw. intermaps:<ort>_<name>_<nr>), Wert: Loipen-ID oder leer (= eigene Loipe anlegen).",
+ "loipenportal:26262": "gunzesried__kuehberg_halden"
+}

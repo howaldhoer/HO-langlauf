@@ -20,7 +20,7 @@ from homeassistant.helpers.update_coordinator import DataUpdateCoordinator
 from homeassistant.util import dt as dt_util
 from pathlib import Path
 
-from . import bewertung, geo
+from . import bewertung, geo, zusammenfuehrung as zf
 from .const import (
     BBOX,
     DOMAIN,
@@ -38,7 +38,9 @@ from .const import (
     STATUS_TEXT,
     USER_AGENT,
 )
+from .quellen import intermaps as im
 from .quellen import loipen_allgaeu as la
+from .quellen import loipenportal as lp
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -51,6 +53,7 @@ GENAUIGKEIT_TEXT = {
     "ortsmitte": "Startpunkt unbekannt – Ortsmitte (ungefähr)",
 }
 STARTPUNKT_VERSION = 2
+STARTPUNKT_MAX_KM = 8  # Loipen liegen nahe ihrem Ort; weiter entfernte Treffer sind Namensvettern
 
 QUELLEN_INFO = {
     QUELLE_LA: {"name": "loipen-allgaeu.de", "url": LA_BASE},
@@ -80,6 +83,9 @@ class LanglaufCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         self._sp_lock = asyncio.Lock()
         self.laeuft = False
         self.korrekturen: dict[str, dict] = {}
+        self.eigene_loipen: dict[str, dict] = {}
+        self.zuordnung_korrekturen: dict[str, str] = {}
+        self.auswertung: dict[str, dict] = {}
         self.verortung: dict[str, dict] = {}
 
     # ------------------------------------------------------------------ Laden
@@ -90,8 +96,9 @@ class LanglaufCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         self.geometrie = (await self._geo_store.async_load()) or self.geometrie
         self.verlauf = (await self._verlauf_store.async_load()) or self.verlauf
         self.korrekturen = await self.hass.async_add_executor_job(self._korrekturen_lesen)
+        self.eigene_loipen, self.zuordnung_korrekturen = await self.hass.async_add_executor_job(self._eigene_lesen)
         await self._verorten()
-        self.async_set_updated_data(self.daten)
+        self._melden()
 
     @staticmethod
     def _korrekturen_lesen() -> dict[str, dict]:
@@ -102,6 +109,14 @@ class LanglaufCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             _LOGGER.warning("startpunkte.json nicht lesbar: %s", err)
             return {}
         return {k: v for k, v in roh.items() if not k.startswith("_")}
+
+    def _melden(self) -> None:
+        """Alles neu auswerten und Entitäten/Listener informieren."""
+        try:
+            self._auswerten()
+        except Exception:  # noqa: BLE001 – Anzeige darf nicht an einer Auswertung scheitern
+            _LOGGER.exception("Auswertung fehlgeschlagen")
+        self.async_set_updated_data(self.daten)
 
     def _jetzt_lokal(self) -> datetime:
         return dt_util.now().replace(tzinfo=None)
@@ -162,6 +177,9 @@ class LanglaufCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             finally:
                 self.laeuft = False
 
+            await self._quelle_loipenportal()
+            await self._quelle_intermaps()
+
             neu_verortet = await self._geocode_fehlende()
             self._entfernungen_berechnen()
             if neu_verortet and self.geometrie.get("wege"):
@@ -170,7 +188,7 @@ class LanglaufCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             self._verlauf_schreiben()
             await self._store.async_save(self.daten)
             await self._verlauf_store.async_save(self.verlauf)
-            self.async_set_updated_data(self.daten)
+            self._melden()
 
         await self.async_startpunkte()
 
@@ -187,7 +205,7 @@ class LanglaufCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 await self._store.async_save(self.daten)
             await self._verorten()
         # erst nach Freigabe der Sperre melden, damit "läuft" korrekt auf aus springt
-        self.async_set_updated_data(self.daten)
+        self._melden()
 
     async def _gebiet_abrufen(self, name: str) -> None:
         url = LA_GEBIET.format(name=quote(name))
@@ -324,7 +342,7 @@ class LanglaufCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                             }
                         )
                         await self._store.async_save(self.daten)
-                        self.async_set_updated_data(self.daten)
+                        self._melden()
                         _LOGGER.info("OSM: %s Loipenabschnitte geladen (%s)", len(wege), url)
                         return
                     except Exception as err:  # noqa: BLE001
@@ -411,7 +429,7 @@ class LanglaufCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             if not treffer:
                 return None
             lat, lon = float(treffer["lat"]), float(treffer["lon"])
-            if geo.entfernung_km(lat, lon, gebiet["lat"], gebiet["lon"]) > 15:
+            if geo.entfernung_km(lat, lon, gebiet["lat"], gebiet["lon"]) > STARTPUNKT_MAX_KM:
                 return None
             return treffer
 
@@ -420,7 +438,7 @@ class LanglaufCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 # Zwischenstand sichern und anzeigen (erster Lauf dauert länger)
                 await self._store.async_save(self.daten)
                 await self._verorten()
-                self.async_set_updated_data(self.daten)
+                self._melden()
             if gebiet.get("lat") is None:
                 continue
             geo_name = GEO_ABFRAGE.get(gebiet["quell_name"], gebiet["quell_name"])
@@ -432,7 +450,12 @@ class LanglaufCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                     and alt.get("text") == loipe.get("startpunkt")
                     and alt.get("gebiet_geo", geo_name) == geo_name
                 )
-                if gleich and (alt.get("v") == STARTPUNKT_VERSION or alt.get("lat") is not None):
+                zu_weit = (
+                    alt is not None
+                    and alt.get("lat") is not None
+                    and geo.entfernung_km(alt["lat"], alt["lon"], gebiet["lat"], gebiet["lon"]) > STARTPUNKT_MAX_KM
+                )
+                if gleich and not zu_weit and (alt.get("v") == STARTPUNKT_VERSION or alt.get("lat") is not None):
                     continue
                 eintrag = {
                     "text": loipe.get("startpunkt"),
@@ -532,7 +555,8 @@ class LanglaufCoordinator(DataUpdateCoordinator[dict[str, Any]]):
 
     def genauigkeit_zaehlen(self) -> dict[str, int]:
         zaehler: dict[str, int] = {}
-        for v in self.verortung.values():
+        quelle = (self.auswertung.get("loipen") or {}).values() or self.verortung.values()
+        for v in quelle:
             zaehler[v["genau"]] = zaehler.get(v["genau"], 0) + 1
         return zaehler
 
@@ -544,7 +568,7 @@ class LanglaufCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         elif not favorit and key in favs:
             favs.remove(key)
         await self._store.async_save(self.daten)
-        self.async_set_updated_data(self.daten)
+        self._melden()
 
     # --------------------------------------------------------------- Verlauf
     def _verlauf_schreiben(self) -> None:
@@ -560,76 +584,369 @@ class LanglaufCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 m.get("schneehoehe_cm"),
                 m.get("gemeldet_am"),
             ]
+        for key, a in (self.auswertung.get("gebiete") or {}).items():
+            if key in tag:
+                tag[key] = tag[key] + [a.get("skating_km_gespurt"), a.get("klassisch_km_gespurt"), a.get("status")]
         if tag:
             self.verlauf.setdefault("tage", {})[heute] = tag
 
-    # ------------------------------------------------------------ Auswertung
-    def gebiet_status(self, key: str) -> dict[str, Any]:
-        m = self.daten["meldungen"].get(key, {}).get(QUELLE_LA)
-        st = bewertung.status(m, self._jetzt_lokal())
-        st["status_text"] = STATUS_TEXT[st["status"]]
-        st["meldung"] = m
-        st["quelle"] = QUELLE_LA if m else None
-        return st
-
-    def api_daten(self) -> dict[str, Any]:
-        """Alle Daten für die Kartenansicht (ohne Geometrie)."""
-        gebiete = {}
-        for key, g in self.daten["gebiete"].items():
-            st = self.gebiet_status(key)
-            m = st["meldung"] or {}
-            gebiete[key] = {
-                **{k: v for k, v in g.items() if k != "geo_versuche"},
-                "status": st["status"],
-                "status_text": st["status_text"],
-                "frische": st["frische"],
-                "alter_h": round(st["alter_h"], 1) if st["alter_h"] is not None else None,
-                "meldung": {k: v for k, v in m.items()},
-                "quelle": QUELLEN_INFO.get(st["quelle"]) if st["quelle"] else None,
-                "favorit": key in self.daten["favoriten"],
-                "skating_km_gesamt": round(
-                    sum((l.get("skating_km") or 0) for l in self.daten["loipen"].get(key, [])), 2
-                ),
-                "klassisch_km_gesamt": round(
-                    sum((l.get("klassisch_km") or 0) for l in self.daten["loipen"].get(key, [])), 2
-                ),
+    # ------------------------------------------------------- weitere Quellen
+    async def _quelle_loipenportal(self) -> None:
+        q = self.daten["quellen"].setdefault("loipenportal", {})
+        q["letzter_versuch"] = dt_util.utcnow().isoformat()
+        try:
+            seite = (await self._hole(lp.SEITE)).decode("utf-8", errors="replace")
+            loipen = lp.parse_seite(seite)
+            if not loipen:
+                raise ValueError("keine Loipen gefunden")
+            self.daten.setdefault("quell_daten", {})["loipenportal"] = {
+                "abgerufen_am": dt_util.utcnow().isoformat(),
+                "loipen": loipen,
             }
-        heim = (self.hass.config.latitude, self.hass.config.longitude)
-        loipen = []
-        for key, g in self.daten["gebiete"].items():
-            st = self.gebiet_status(key)
-            for loipe in self.daten["loipen"].get(key, []):
-                lid = self.loipen_id(key, loipe)
+            q.update({"letzter_erfolg": dt_util.utcnow().isoformat(), "fehler": None, "anzahl": len(loipen)})
+            # offizielle Streckenverläufe: selten nötig (alle 30 Tage)
+            stand = self.geometrie.get("portal_stand")
+            if not stand or (dt_util.utcnow() - dt_util.parse_datetime(stand)).days >= 30:
+                js = (await self._hole(lp.GEOMETRIE)).decode("utf-8", errors="replace")
+                self.geometrie["portal"] = await self.hass.async_add_executor_job(lp.parse_geometrie, js)
+                self.geometrie["portal_stand"] = dt_util.utcnow().isoformat()
+                await self._geo_store.async_save(self.geometrie)
+        except Exception as err:  # noqa: BLE001
+            _LOGGER.warning("Loipenportal nicht abrufbar: %s", err)
+            q["fehler"] = str(err)
+
+    async def _quelle_intermaps(self) -> None:
+        q = self.daten["quellen"].setdefault("intermaps", {})
+        q["letzter_versuch"] = dt_util.utcnow().isoformat()
+        try:
+            seite = (await self._hole(im.SEITE)).decode("utf-8", errors="replace")
+            daten = im.parse_seite(seite)
+            if not daten["loipen"]:
+                raise ValueError("keine Loipen gefunden")
+            daten["abgerufen_am"] = dt_util.utcnow().isoformat()
+            self.daten.setdefault("quell_daten", {})["intermaps"] = daten
+            q.update({"letzter_erfolg": dt_util.utcnow().isoformat(), "fehler": None, "anzahl": len(daten["loipen"])})
+        except Exception as err:  # noqa: BLE001
+            _LOGGER.warning("Intermaps (Hörnerdörfer) nicht abrufbar: %s", err)
+            q["fehler"] = str(err)
+
+    @staticmethod
+    def _eigene_lesen() -> tuple[dict, dict]:
+        basis = Path(__file__).parent / "daten"
+        ergebnis = []
+        for datei in ("eigene_loipen.json", "zuordnung.json"):
+            try:
+                roh = json.loads((basis / datei).read_text(encoding="utf-8"))
+            except (OSError, ValueError):
+                roh = {}
+            ergebnis.append({k: v for k, v in roh.items() if not k.startswith("_")})
+        return ergebnis[0], ergebnis[1]
+
+    # ------------------------------------------------------------ Auswertung
+    def _alle_loipen(self) -> list[dict]:
+        """Stammliste: loipen-allgaeu.de + nur in anderen Quellen geführte + eigene Loipen."""
+        alle = []
+        for gkey, g in self.daten["gebiete"].items():
+            for loipe in self.daten["loipen"].get(gkey, []):
+                lid = self.loipen_id(gkey, loipe)
                 v = self.verortung.get(lid, {})
-                lst = bewertung.loipen_status(loipe, st)
-                loipen.append(
+                alle.append(
                     {
                         **loipe,
                         "id": lid,
-                        "favorit": lid in self.daten["favoriten"],
-                        "gebiet": key,
+                        "gebiet": gkey,
+                        "herkunft": "loipen_allgaeu",
                         "titel": v.get("titel") or loipe["name"],
                         "ort": v.get("ort") or g["name"],
                         "kurzname": v.get("name") or loipe["name"],
                         "lat": v.get("lat"),
                         "lon": v.get("lon"),
                         "genau": v.get("genau", "ortsmitte"),
-                        "genau_text": GENAUIGKEIT_TEXT[v.get("genau", "ortsmitte")],
                         "verortung_quelle": v.get("quelle"),
                         "osm_abschnitte": v.get("wege", 0),
-                        "entfernung_km": round(geo.entfernung_km(heim[0], heim[1], v["lat"], v["lon"]), 1)
-                        if v.get("lat") is not None
-                        else None,
-                        "status": lst,
-                        "status_text": STATUS_TEXT[lst],
                     }
                 )
+        for lid, e in self.eigene_loipen.items():
+            if e.get("gebiet") not in self.daten["gebiete"]:
+                continue
+            alle.append(
+                {
+                    "id": lid, "gebiet": e["gebiet"], "herkunft": "eigene",
+                    "name": e["name"], "kurzname": e["name"], "ort": e.get("ort"),
+                    "titel": f"{e['ort']} · {e['name']}" if e.get("ort") else e["name"],
+                    "beschreibung": e.get("beschreibung"), "startpunkt": None,
+                    "skating_km": e.get("skating_km"), "klassisch_km": e.get("klassisch_km"),
+                    "schwierigkeit": e.get("schwierigkeit"), "lat": e.get("lat"), "lon": e.get("lon"),
+                    "genau": e.get("genau", "recherchiert"), "verortung_quelle": e.get("quelle"),
+                    "osm_abschnitte": 0, "technik_unbekannt": e.get("skating_km") is None and e.get("klassisch_km") is None,
+                }
+            )
+        return alle
+
+    def _auswerten(self) -> None:
+        """Alle Quellen je Loipe zusammenführen und je Gebiet verdichten."""
+        jetzt = self._jetzt_lokal()
+        alle = self._alle_loipen()
+        quell = self.daten.get("quell_daten", {})
+        portal = quell.get("loipenportal", {})
+        inter = quell.get("intermaps", {})
+        portal_geo = self.geometrie.get("portal", {})
+        meldungen: dict[str, list[dict]] = {l["id"]: [] for l in alle}
+        zuordnung_info: dict[str, list[str]] = {}
+
+        # loipen-allgaeu.de (Einzelflags je Loipe, Zeitstempel je Gebiet)
+        for l in alle:
+            if l["herkunft"] == "loipen_allgaeu":
+                m = zf.meldung_loipen_allgaeu(l, self.daten["meldungen"].get(l["gebiet"], {}).get(QUELLE_LA))
+                if m:
+                    meldungen[l["id"]].append(m)
+
+        # Loipenportal (Betreiberdaten mit offiziellem Verlauf)
+        neue: list[dict] = []
+
+        def gebiet_naechst(gebiete: list[str], linie) -> str | None:
+            if not gebiete:
+                return None
+            if not linie:
+                return gebiete[0]
+            punkt = linie[0]
+            return min(
+                gebiete,
+                key=lambda k: geo.entfernung_km(punkt[0], punkt[1], self.daten["gebiete"].get(k, {}).get("lat") or 0,
+                                                self.daten["gebiete"].get(k, {}).get("lon") or 0),
+            )
+
+        def neue_portal_loipe(q: dict, gkey: str) -> str:
+            pkt = portal_geo.get(q["sid"])
+            ziel = f"loipenportal__{q['sid']}"
+            g = self.daten["gebiete"].get(gkey, {})
+            neue.append(
+                {
+                    "id": ziel, "gebiet": gkey, "herkunft": "loipenportal",
+                    "name": q["name"], "kurzname": q["name"], "ort": g.get("name"),
+                    "titel": q["name"] if geo.normiere(g.get("name")) in geo.normiere(q["name"]) else f"{g.get('name')} · {q['name']}",
+                    "beschreibung": None, "startpunkt": None,
+                    "skating_km": q["laenge_km"] if q["skating"] else None,
+                    "klassisch_km": q["laenge_km"] if q["klassisch"] else None,
+                    "schwierigkeit": q.get("schwierigkeit"), "max_hoehendiff_m": q.get("hoehendiff_m"),
+                    "anstieg_m": q.get("anstieg_m"),
+                    "lat": pkt[0][0] if pkt else g.get("lat"), "lon": pkt[0][1] if pkt else g.get("lon"),
+                    "genau": "strecke" if pkt else "ortsmitte",
+                    "verortung_quelle": "Offizieller Streckenverlauf (Loipenportal)" if pkt else None,
+                    "osm_abschnitte": 0,
+                }
+            )
+            meldungen[ziel] = []
+            return ziel
+
+        if portal.get("loipen"):
+            relevant = [
+                q for q in portal["loipen"]
+                if (q.get("laenge_km") or 0) >= 0.5 and not q["name"].lower().startswith(("einstieg", "verbindung"))
+            ]
+            q_liste = [
+                {
+                    "key": q["sid"], "name": q["name"], "km": q.get("laenge_km"),
+                    "gebiete": zf.ZENTRUM_GEBIET.get(q["zentrum"], []),
+                    "punkte": portal_geo.get(q["sid"]),
+                }
+                for q in relevant
+            ]
+            ziel_km = [{**l, "km": max(l.get("skating_km") or 0, l.get("klassisch_km") or 0) or None} for l in alle]
+            zuo = zf.zuordnen(q_liste, ziel_km, self.zuordnung_korrekturen, "loipenportal")
+            gruppen: dict[str, list[dict]] = {}
+            for q in relevant:
+                gruppen.setdefault(zuo.get(q["sid"]) or f"_neu_{q['sid']}", []).append(q)
+            for ziel, teile in gruppen.items():
+                einzel = [zf.meldung_loipenportal(q, portal.get("abgerufen_am")) for q in teile]
+                if ziel.startswith("_neu_"):
+                    q = teile[0]
+                    if q["name"].lower().startswith(("einstieg", "verbindung")):
+                        continue  # Zubringer/Verbindungen ohne eigene Bedeutung
+                    gkey = gebiet_naechst(zf.ZENTRUM_GEBIET.get(q["zentrum"], []), portal_geo.get(q["sid"]))
+                    if not gkey:
+                        continue
+                    lid = neue_portal_loipe(q, gkey)
+                    meldungen[lid].append(einzel[0])
+                    zuordnung_info.setdefault(lid, []).append(f"Loipenportal: {q['name']}")
+                elif len(teile) == 1:
+                    meldungen[ziel].append(einzel[0])
+                    zuordnung_info.setdefault(ziel, []).append(f"Loipenportal: {teile[0]['name']}")
+                else:
+                    # mehrere Betreiber-Runden = eine Sammel-Loipe: Runden einzeln anlegen,
+                    # Sammel-Loipe bekommt eine verdichtete Meldung
+                    gkey = next((l["gebiet"] for l in alle if l["id"] == ziel), None)
+                    for q, m in zip(teile, einzel):
+                        if q["name"].lower().startswith(("einstieg", "verbindung")):
+                            continue
+                        lid = neue_portal_loipe(q, gkey)
+                        meldungen[lid].append(m)
+                        zuordnung_info.setdefault(lid, []).append(f"Loipenportal: {q['name']} (Teil von {ziel})")
+                    meldungen[ziel].append(zf.sammelmeldung(einzel))
+                    zuordnung_info.setdefault(ziel, []).append(
+                        "Loipenportal (Teilstrecken): " + ", ".join(q["name"] for q in teile)
+                    )
+
+        # Intermaps (Hörnerdörfer)
+        if inter.get("loipen"):
+            hat = {l["id"]: l for l in alle}
+            q_liste, roh = [], {}
+            for i, q in enumerate(inter["loipen"]):
+                key = f"{la.slug(q['ort'])}_{la.slug(q['name'])}_{i}"
+                roh[key] = q
+                q_liste.append({"key": key, "name": q["name"], "gebiete": zf.ZENTRUM_GEBIET.get(q["ort"], []), "punkte": None})
+            zuo = zf.zuordnen(q_liste, alle, self.zuordnung_korrekturen, "intermaps")
+            for key, q in roh.items():
+                ziel = zuo.get(key)
+                gebiete = zf.ZENTRUM_GEBIET.get(q["ort"], [])
+                if not ziel:
+                    if not gebiete:
+                        continue
+                    ziel = f"intermaps__{la.slug(q['ort'])}_{la.slug(q['name'])}"
+                    if ziel not in meldungen:
+                        g = self.daten["gebiete"].get(gebiete[0], {})
+                        neue.append(
+                            {
+                                "id": ziel, "gebiet": gebiete[0], "herkunft": "intermaps",
+                                "name": q["name"], "kurzname": q["name"], "ort": g.get("name"),
+                                "titel": q["name"] if geo.normiere(g.get("name")) in geo.normiere(q["name"]) else f"{g.get('name')} · {q['name']}",
+                                "beschreibung": None, "startpunkt": None,
+                                "skating_km": q.get("km"), "klassisch_km": q.get("km"), "technik_unbekannt": True,
+                                "lat": g.get("lat"), "lon": g.get("lon"), "genau": "ortsmitte",
+                                "verortung_quelle": None, "osm_abschnitte": 0,
+                            }
+                        )
+                        meldungen[ziel] = []
+                l = hat.get(ziel) or next((n for n in neue if n["id"] == ziel), {})
+                zuordnung_info.setdefault(ziel, []).append(f"Hörnerdörfer: {q['name']}")
+                meldungen[ziel].append(
+                    zf.meldung_intermaps(
+                        q, inter.get("seitenstand"), inter.get("abgerufen_am"),
+                        bool(l.get("skating_km")) or bool(l.get("technik_unbekannt")),
+                        bool(l.get("klassisch_km")) or bool(l.get("technik_unbekannt")),
+                    )
+                )
+
+        alle.extend(neue)
+        heim = (self.hass.config.latitude, self.hass.config.longitude)
+        loipen_aus: dict[str, dict] = {}
+        for l in alle:
+            erg = zf.zusammenfuehren(meldungen.get(l["id"], []), jetzt)
+            hat_sk = bool(l.get("skating_km")) or bool(l.get("technik_unbekannt"))
+            hat_kl = bool(l.get("klassisch_km")) or bool(l.get("technik_unbekannt"))
+            st = zf.status_schluessel(erg, hat_sk, hat_kl)
+            loipen_aus[l["id"]] = {
+                **l,
+                "status": st,
+                "status_text": STATUS_TEXT[st],
+                "frische": erg["frische"],
+                "alter_h": round(erg["alter_h"], 1) if erg["alter_h"] is not None else None,
+                "vertrauen": erg["vertrauen"],
+                "widerspruch": erg["widerspruch"],
+                "entscheidende_quelle": erg["quelle"],
+                "zuletzt_gespurt": erg.get("zuletzt_gespurt"),
+                "skating_gespurt": {"gespurt": True, "nicht": False}.get(erg["skating"]),
+                "klassisch_gespurt": {"gespurt": True, "nicht": False}.get(erg["klassisch"]),
+                "meldungen": [
+                    {k: v for k, v in m.items() if k not in ("rang",)} for m in erg["meldungen"]
+                ],
+                "weitere_quellen": zuordnung_info.get(l["id"], []),
+                "genau_text": GENAUIGKEIT_TEXT.get(l.get("genau", "ortsmitte"), ""),
+                "entfernung_km": round(geo.entfernung_km(heim[0], heim[1], l["lat"], l["lon"]), 1)
+                if l.get("lat") is not None
+                else None,
+                "favorit": l["id"] in self.daten["favoriten"],
+            }
+
+        gebiete_aus: dict[str, dict] = {}
+        for gkey in self.daten["gebiete"]:
+            liste = [x for x in loipen_aus.values() if x["gebiet"] == gkey]
+            rang = {"skating_gespurt": 0, "nur_klassisch": 1, "nicht_gespurt": 2, "unbekannt": 3, "keine_meldung": 4}
+            bester = min((x["status"] for x in liste), key=lambda s: rang[s], default="keine_meldung")
+            alter = [x["alter_h"] for x in liste if x["alter_h"] is not None]
+            min_alter = min(alter) if alter else None
+            gebiete_aus[gkey] = {
+                "status": bester,
+                "status_text": STATUS_TEXT[bester],
+                "alter_h": min_alter,
+                "frische": zf.frische_stufe(min_alter),
+                "vertrauen": max((x["vertrauen"] for x in liste), default=0.0),
+                "widerspruch": any(x["widerspruch"] for x in liste),
+                "skating_km_gespurt": round(sum((x.get("skating_km") or 0) for x in liste if x["skating_gespurt"] is True), 1),
+                "klassisch_km_gespurt": round(sum((x.get("klassisch_km") or 0) for x in liste if x["klassisch_gespurt"] is True), 1),
+                "quellen": sorted({m["quelle"] for x in liste for m in x["meldungen"]}),
+            }
+        self.auswertung = {"loipen": loipen_aus, "gebiete": gebiete_aus}
+
+    def gebiet_status(self, key: str) -> dict[str, Any]:
+        a = getattr(self, "auswertung", {}).get("gebiete", {}).get(key)
+        m = self.daten["meldungen"].get(key, {}).get(QUELLE_LA)
+        if not a:
+            st = bewertung.status(m, self._jetzt_lokal())
+            st["status_text"] = STATUS_TEXT[st["status"]]
+            st.update({"meldung": m, "quelle": QUELLE_LA if m else None, "skating_km_gespurt": None,
+                       "klassisch_km_gespurt": None, "vertrauen": 0.0, "widerspruch": False, "quellen": []})
+            return st
+        return {**a, "meldung": m, "quelle": QUELLE_LA if m else None}
+
+    def api_daten(self) -> dict[str, Any]:
+        """Alle Daten für die Kartenansicht (ohne Geometrie)."""
+        if not getattr(self, "auswertung", None):
+            self._auswerten()
+        gebiete = {}
+        for key, g in self.daten["gebiete"].items():
+            st = self.gebiet_status(key)
+            m = st["meldung"] or {}
+            liste = [x for x in self.auswertung["loipen"].values() if x["gebiet"] == key]
+            gebiete[key] = {
+                **{k: v for k, v in g.items() if k != "geo_versuche"},
+                "status": st["status"],
+                "status_text": st["status_text"],
+                "frische": st["frische"],
+                "alter_h": round(st["alter_h"], 1) if st.get("alter_h") is not None else None,
+                "vertrauen": st.get("vertrauen"),
+                "widerspruch": st.get("widerspruch"),
+                "quellen": st.get("quellen"),
+                "meldung": dict(m),
+                "quelle": QUELLEN_INFO.get(QUELLE_LA) if m else None,
+                "favorit": key in self.daten["favoriten"],
+                "skating_km_gesamt": round(sum((l.get("skating_km") or 0) for l in liste), 1),
+                "klassisch_km_gesamt": round(sum((l.get("klassisch_km") or 0) for l in liste), 1),
+                "skating_km_gespurt": st.get("skating_km_gespurt"),
+                "klassisch_km_gespurt": st.get("klassisch_km_gespurt"),
+            }
         return {
             "stand": dt_util.utcnow().isoformat(),
             "laeuft": self.laeuft,
-            "loipen": loipen,
+            "loipen": list(self.auswertung["loipen"].values()),
             "heim": {"lat": self.hass.config.latitude, "lon": self.hass.config.longitude},
             "gebiete": gebiete,
             "quellen": self.daten["quellen"],
+            "quellen_namen": {k: v["name"] for k, v in zf.QUELLEN.items()},
             "geometrie_stand": self.geometrie.get("abgerufen_am"),
         }
+
+    def geometrie_daten(self) -> list[dict]:
+        """OSM-Abschnitte plus offizielle Loipenportal-Verläufe (mit Loipenzuordnung)."""
+        wege = list(self.geometrie.get("wege", []))
+        portal = self.geometrie.get("portal", {})
+        if portal and getattr(self, "auswertung", None):
+            # sid -> Loipen-ID aus der letzten Auswertung
+            sid_ziel = {}
+            for lid, l in self.auswertung["loipen"].items():
+                if lid.startswith("loipenportal__"):
+                    sid_ziel[lid.split("__", 1)[1]] = lid
+            for q in self.daten.get("quell_daten", {}).get("loipenportal", {}).get("loipen", []):
+                ziel = sid_ziel.get(q["sid"])
+                if not ziel:
+                    for lid, l in self.auswertung["loipen"].items():
+                        if any(w == f"Loipenportal: {q['name']}" for w in l.get("weitere_quellen", [])):
+                            ziel = lid
+                            break
+                pkt = portal.get(q["sid"])
+                if not pkt:
+                    continue
+                technik = "+".join(t for t, an in (("classic", q["klassisch"]), ("skating", q["skating"])) if an)
+                wege.append({"id": f"lp{q['sid']}", "n": q["name"], "g": technik or None, "c": pkt,
+                             "lp": ziel, "q": "loipenportal"})
+        return wege

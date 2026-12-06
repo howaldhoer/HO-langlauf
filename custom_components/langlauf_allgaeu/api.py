@@ -44,7 +44,7 @@ class LanglaufGeometrieView(HomeAssistantView):
         return self.json(
             {
                 "abgerufen_am": c.geometrie.get("abgerufen_am"),
-                "lizenz": "© OpenStreetMap-Mitwirkende, ODbL",
-                "wege": c.geometrie.get("wege", []),
+                "lizenz": "© OpenStreetMap-Mitwirkende (ODbL); offizielle Verläufe: loipenportal.de (SIS)",
+                "wege": c.geometrie_daten(),
             }
         )

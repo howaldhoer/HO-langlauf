@@ -41,8 +41,8 @@ async def async_setup_entry(
 
     async_add_entities(
         [
-            SummeSensor(coordinator, "skating_km_gesamt", "Skating gespurt gesamt", "km_skating_gespurt"),
-            SummeSensor(coordinator, "klassisch_km_gesamt", "Klassisch gespurt gesamt", "km_klassisch_gespurt"),
+            SummeSensor(coordinator, "skating_km_gesamt", "Skating gespurt gesamt", "skating_km_gespurt"),
+            SummeSensor(coordinator, "klassisch_km_gesamt", "Klassisch gespurt gesamt", "klassisch_km_gespurt"),
             GebieteMitSkatingSensor(coordinator),
             LetzteAktualisierungSensor(coordinator),
             NeuesteMeldungSensor(coordinator),
@@ -94,9 +94,9 @@ class GebietSensor(_Basis):
     def native_value(self) -> float | None:
         st = self.coordinator.gebiet_status(self._key)
         # Unbekannt bzw. ohne Meldung: kein Wert statt einer irreführenden 0
-        if st["status"] in (ST_UNBEKANNT, ST_KEINE) or not st["meldung"]:
+        if st["status"] in (ST_UNBEKANNT, ST_KEINE):
             return None
-        return st["meldung"].get("km_skating_gespurt")
+        return st.get("skating_km_gespurt")
 
     @property
     def extra_state_attributes(self) -> dict[str, Any]:
@@ -109,7 +109,10 @@ class GebietSensor(_Basis):
             "status_text": st["status_text"],
             "frische": FRISCHE_TEXT[st["frische"]],
             "gemeldet_am": m.get("gemeldet_am"),
-            "klassisch_km_gespurt": m.get("km_klassisch_gespurt"),
+            "klassisch_km_gespurt": st.get("klassisch_km_gespurt"),
+            "vertrauen": st.get("vertrauen"),
+            "widerspruch": st.get("widerspruch"),
+            "quellen": st.get("quellen"),
             "km_gesamt": g.get("km_gesamt"),
             "schneehoehe_cm": m.get("schneehoehe_cm"),
             "hoehe": (
@@ -124,7 +127,7 @@ class GebietSensor(_Basis):
             ),
             "entfernung_km": g.get("entfernung_km"),
             "favorit": self._key in self.coordinator.daten["favoriten"],
-            "quelle": "loipen-allgaeu.de" if m else None,
+            "quelle_schnee": "loipen-allgaeu.de" if m else None,
             "url": g.get("url"),
             "tourist_info": g.get("tourist_info"),
             "loipen_info": g.get("loipen_info"),
@@ -149,8 +152,8 @@ class SummeSensor(_Basis):
         summe = 0.0
         for key in self.coordinator.daten["gebiete"]:
             st = self.coordinator.gebiet_status(key)
-            if st["frische"] in ("aktuell", "aelter") and st["meldung"]:
-                summe += st["meldung"].get(self._feld) or 0
+            if st["frische"] in ("aktuell", "aelter"):
+                summe += st.get(self._feld) or 0
         return round(summe, 1)
 
 
@@ -197,6 +200,10 @@ class LetzteAktualisierungSensor(_Basis):
             "osm_stand": q.get("osm", {}).get("letzter_erfolg"),
             "osm_abschnitte": q.get("osm", {}).get("anzahl_wege"),
             "osm_fehler": q.get("osm", {}).get("fehler"),
+            "loipenportal_stand": q.get("loipenportal", {}).get("letzter_erfolg"),
+            "loipenportal_fehler": q.get("loipenportal", {}).get("fehler"),
+            "intermaps_stand": q.get("intermaps", {}).get("letzter_erfolg"),
+            "intermaps_fehler": q.get("intermaps", {}).get("fehler"),
             "startpunktsuche_laeuft": self.coordinator.startpunktsuche_laeuft,
             "startpunkte": self.coordinator.genauigkeit_zaehlen(),
         }

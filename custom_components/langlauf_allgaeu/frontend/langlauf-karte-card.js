@@ -52,6 +52,14 @@ function datumText(iso) {
   return new Date(iso).toLocaleString("de-DE", { day: "2-digit", month: "2-digit", year: "numeric", hour: "2-digit", minute: "2-digit" });
 }
 // Bei veralteter/fehlender Gebietsmeldung sind Einzelangaben nicht belastbar -> ❔
+const prozent = (v) => (v == null ? "–" : `${Math.round(v * 100)} %`);
+const tWert = (v) => (v === "gespurt" ? "✅ gespurt" : v === "nicht" ? "❌ nicht" : "❔");
+const HERKUNFT = {
+  loipen_allgaeu: "Stammdaten: loipen-allgaeu.de",
+  loipenportal: "Nur im Loipenportal geführt (offizieller Verlauf)",
+  intermaps: "Nur im Hörnerdörfer-Bericht geführt (Lage ungefähr)",
+  eigene: "Eigene Loipe",
+};
 const gespurtSymbol = (v, frische) =>
   frische === "veraltet" || frische === "keine" ? "❔" : v === true ? "✅" : v === false ? "❌" : "❔";
 
@@ -139,6 +147,7 @@ class LanglaufKarteCard extends HTMLElement {
         .legende i { display:inline-block; width:18px; height:0; border-top:4px solid; vertical-align:middle; margin-right:5px; }
         .legende s { display:inline-block; width:10px; height:10px; border-radius:50%; vertical-align:middle; margin:0 8px 0 4px; text-decoration:none; }
         .fehler { padding:16px; color:var(--error-color); }
+        .warn { margin:8px 0; padding:6px 8px; border-radius:6px; background:rgba(244,180,0,.18); font-size:.85em; }
         .leer { padding:16px; color:var(--secondary-text-color); }
       </style>
       <ha-card>
@@ -193,6 +202,7 @@ class LanglaufKarteCard extends HTMLElement {
         <div><i style="border-color:${FARBE.nicht_gespurt}"></i>Nicht gespurt</div>
         <div><i style="border-color:${FARBE.unbekannt}"></i>Unbekannt / veraltet</div>
         <div><i style="border-color:#555;border-top-style:dashed"></i>Strecke nur klassisch</div>
+        <div><i style="border-color:#555;border-top-width:6px"></i>offizieller Verlauf (Betreiber)</div>
         <div><s style="background:#555;border:2px solid #fff;box-shadow:0 0 0 1px #555"></s>Startpunkt bekannt</div>
         <div><s style="background:#555;border:2px dashed #fff;box-shadow:0 0 0 1px #555"></s>Start ungefähr (Ortsteil)</div>
         <div><s style="background:#fff;border:2px dashed #555"></s>Start ungefähr (Ortsmitte)</div>`;
@@ -248,6 +258,9 @@ class LanglaufKarteCard extends HTMLElement {
     const ungefaehr = (d.loipen || []).filter((l) => l.genau === "ortsmitte").length;
     if (ungefaehr) teile.push(`${ungefaehr} Startpunkte noch ungefähr`);
     if (q.fehler) teile.push(`⚠️ ${q.fehler}`);
+    for (const [k, name] of [["loipenportal", "Loipenportal"], ["intermaps", "Hörnerdörfer"]]) {
+      if (d.quellen?.[k]?.fehler) teile.push(`⚠️ ${name}: nicht erreichbar`);
+    }
     if (!this._geometrie?.wege?.length) teile.push("Streckenverläufe werden geladen …");
     this._root.getElementById("stand").textContent = teile.join(" · ");
   }
@@ -353,7 +366,7 @@ class LanglaufKarteCard extends HTMLElement {
           fillOpacity: 1,
         });
         m.bindTooltip(
-          `<b>${esc(l.titel)}</b><br>${esc(l.status_text)}${l.skating_km ? ` · Skating ${km(l.skating_km)}` : " · nur klassisch"}${
+          `<b>${esc(l.titel)}</b><br>${l.widerspruch?.length ? "⚠️ " : ""}${esc(l.status_text)}${l.vertrauen ? ` (${prozent(l.vertrauen)})` : ""}${l.skating_km ? ` · Skating ${km(l.skating_km)}` : " · nur klassisch"}${
             ungefaehr ? "<br><i>Startpunkt ungefähr (Ortsmitte)</i>" : ortsteil ? "<br><i>Startpunkt ungefähr (Ortsteil)</i>" : ""
           }`,
           { direction: "top", offset: [0, -6] }
@@ -384,9 +397,10 @@ class LanglaufKarteCard extends HTMLElement {
       });
       const technik = w.g ? w.g.replace("classic", "klassisch").replace("+", " + ") : "Technik unbekannt";
       const titel = loipe ? loipe.titel : w.n || "Loipenabschnitt";
+      if (w.q === "loipenportal") linie.setStyle({ weight: 5, opacity: frisch ? 0.95 : 0.75 });
       linie.bindTooltip(
         `<b>${esc(titel)}</b><br>${esc(technik)}${w.l ? " · beleuchtet" : ""}${loipe ? ` · ${esc(loipe.status_text)}` : g ? ` · Gebiet ${esc(g.name)}` : ""}${
-          loipe && w.n && w.n !== loipe.kurzname ? `<br><span style="opacity:.7">OSM: ${esc(w.n)}</span>` : ""
+          loipe && w.n && w.n !== loipe.kurzname ? `<br><span style="opacity:.7">${w.q === "loipenportal" ? "Loipenportal" : "OSM"}: ${esc(w.n)}</span>` : w.q === "loipenportal" ? `<br><span style="opacity:.7">offizieller Verlauf (Loipenportal)</span>` : ""
         }`,
         { sticky: true }
       );
@@ -457,7 +471,7 @@ class LanglaufKarteCard extends HTMLElement {
                 <div class="klein">${l.skating_km ? `Skating ${km(l.skating_km)}` : "nur klassisch"}${l.klassisch_km ? ` · Klassisch ${km(l.klassisch_km)}` : ""}${l.schwierigkeit ? ` · ${esc(l.schwierigkeit)}` : ""}</div>
                 <div class="klein">${l.entfernung_km != null ? `${Math.round(l.entfernung_km)} km Luftlinie · ` : ""}<span title="${esc(l.genau_text)}">${GENAU_SYMBOL[l.genau] || ""} ${l.genau === "ortsmitte" ? "Start ungefähr (Ortsmitte)" : l.genau === "ortsteil" ? "Start ungefähr (Ortsteil)" : "Start bekannt"}</span></div>
               </div>
-              <span class="badge" style="background:${FARBE[l.status]}">${esc(l.status_text)}</span>
+              <span class="badge" style="background:${FARBE[l.status]};opacity:${l.vertrauen >= 0.7 ? 1 : 0.7}" title="Vertrauen ${prozent(l.vertrauen)}">${l.widerspruch?.length ? "⚠️ " : ""}${esc(l.status_text)}</span>
             </div>`
                 )
                 .join("")
@@ -511,20 +525,34 @@ class LanglaufKarteCard extends HTMLElement {
       <h2><span class="stern ${l.favorit ? "an" : ""}" id="stern">${l.favorit ? "★" : "☆"}</span>${esc(l.titel)}</h2>
       <span class="badge" style="background:${FARBE[l.status]}">${esc(l.status_text)}</span>
       <div class="raster">
-        <b>Skating</b><span>${l.skating_km ? `${gespurtSymbol(l.skating_gespurt, g.frische)} ${km(l.skating_km)}` : "keine Skating-Spur"}</span>
-        <b>Klassisch</b><span>${l.klassisch_km ? `${gespurtSymbol(l.klassisch_gespurt, g.frische)} ${km(l.klassisch_km)}` : "–"}</span>
+        <b>Skating</b><span>${l.skating_km ? `${gespurtSymbol(l.skating_gespurt, l.frische)} ${km(l.skating_km)}` : "keine Skating-Spur"}</span>
+        <b>Klassisch</b><span>${l.klassisch_km ? `${gespurtSymbol(l.klassisch_gespurt, l.frische)} ${km(l.klassisch_km)}` : "–"}</span>
         <b>Schwierigkeit</b><span>${esc(l.schwierigkeit || "–")}</span>
         <b>Höhenunterschied</b><span>${l.max_hoehendiff_m != null ? `max. ${l.max_hoehendiff_m} m` : "–"}</span>
         <b>Starthöhe</b><span>${l.starthoehe_m != null ? `${l.starthoehe_m} m` : "–"}</span>
         <b>Startpunkt</b><span>${esc(l.startpunkt || "–")}</span>
         <b>Verortung</b><span>${GENAU_SYMBOL[l.genau] || ""} ${esc(l.genau_text)}${l.verortung_quelle ? `<div class="klein">${esc(l.verortung_quelle)}</div>` : ""}</span>
         <b>Entfernung</b><span>${l.entfernung_km != null ? `${Math.round(l.entfernung_km)} km Luftlinie` : "–"}</span>
-        <b>Strecke (OSM)</b><span>${l.osm_abschnitte ? `${l.osm_abschnitte} Abschnitt(e) zugeordnet – gelb markiert` : "noch nicht zugeordnet"}</span>
+        <b>Strecke</b><span>${l.osm_abschnitte || l.herkunft === "loipenportal" || (l.weitere_quellen || []).some((w) => w.startsWith("Loipenportal")) ? "Verlauf auf der Karte gelb markiert" : "noch kein Verlauf zugeordnet"}</span>
+        <b>Vertrauen</b><span>${prozent(l.vertrauen)}${l.entscheidende_quelle ? ` · entscheidend: ${esc(this._daten.quellen_namen?.[l.entscheidende_quelle] || l.entscheidende_quelle)}` : ""}</span>
+        ${l.zuletzt_gespurt ? `<b>Zuletzt gespurt</b><span>${esc(datumText(l.zuletzt_gespurt).split(",")[0])} (laut Betreiber)</span>` : ""}
+        <b>Herkunft</b><span>${esc(HERKUNFT[l.herkunft] || l.herkunft)}</span>
       </div>
+      ${l.widerspruch?.length ? `<div class="warn">⚠️ Widersprüchliche Meldungen (${esc(l.widerspruch.map((q) => this._daten.quellen_namen?.[q] || q).join(", "))}) – Angaben unsicher.</div>` : ""}
+      ${(l.meldungen || []).length ? `<h3 style="font-size:.95em;margin:12px 0 0">Meldungen aller Quellen</h3>
+      <table><tr><th>Quelle</th><th>Skating</th><th>Klassisch</th><th>Gemeldet</th></tr>
+      ${l.meldungen
+        .map(
+          (m) => `<tr><td>${esc(this._daten.quellen_namen?.[m.quelle] || m.quelle)}${m.quelle === l.entscheidende_quelle ? " ⭐" : ""}
+            <div class="klein">${esc(m.ebene || "")}${m.quell_name ? ` · „${esc(m.quell_name)}“` : ""}</div>${m.text ? `<div class="klein">${esc(m.text)}</div>` : ""}</td>
+            <td>${tWert(m.skating)}</td><td>${tWert(m.klassisch)}</td>
+            <td>${esc(datumText(m.gemeldet_am))}<div class="klein">${esc(alterText(m.alter_h))}</div></td></tr>`
+        )
+        .join("")}</table>` : `<div class="klein" style="margin-top:8px">Keine Meldung aus einer Quelle.</div>`}
       ${l.beschreibung ? `<div class="klein" style="margin:6px 0">${esc(l.beschreibung)}</div>` : ""}
-      <h3 style="font-size:.95em;margin:12px 0 0">Gebietsmeldung ${esc(g.name)}</h3>
+      <h3 style="font-size:.95em;margin:12px 0 0">Gebiet ${esc(g.name)} (loipen-allgaeu.de)</h3>
       ${this._gebietBlock(g)}
-      <div class="hinweis">✅/❌ = laut Meldung gespurt/nicht gespurt. Ist die Meldung älter als 7 Tage, gilt der Status als unbekannt.<br>
+      <div class="hinweis">⭐ = entscheidende Meldung: die frischeste, wobei weniger verlässliche Quellen einen Zeitabzug bekommen (loipen-allgaeu.de 6 h, Hörnerdörfer 12 h). Meldungen älter als 7 Tage zählen als unbekannt.<br>
       Originalname in der Quelle: „${esc(l.name)}“.</div>
     </div>`;
     el.querySelector("#zurueck").addEventListener("click", () => this._zeigeListe());
@@ -560,8 +588,8 @@ class LanglaufKarteCard extends HTMLElement {
         .map(
           (l) => `<tr class="klick" data-loipe="${esc(l.id)}">
             <td><b>${esc(l.titel)}</b><div class="klein">${esc(l.schwierigkeit || "")}</div></td>
-            <td>${l.skating_km ? `${gespurtSymbol(l.skating_gespurt, g.frische)} ${km(l.skating_km)}` : "–"}</td>
-            <td>${l.klassisch_km ? `${gespurtSymbol(l.klassisch_gespurt, g.frische)} ${km(l.klassisch_km)}` : "–"}</td>
+            <td>${l.skating_km ? `${gespurtSymbol(l.skating_gespurt, l.frische)} ${km(l.skating_km)}` : "–"}</td>
+            <td>${l.klassisch_km ? `${gespurtSymbol(l.klassisch_gespurt, l.frische)} ${km(l.klassisch_km)}` : "–"}</td>
             <td title="${esc(l.genau_text)}">${GENAU_SYMBOL[l.genau] || ""}</td></tr>`
         )
         .join("")}</table>
