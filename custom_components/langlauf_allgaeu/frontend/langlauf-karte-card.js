@@ -993,8 +993,9 @@ class LanglaufKarteCard extends HTMLElement {
       setTimeout(() => this._karte.invalidateSize(), 60);
       return;
     }
+    const lb = this._karte.getBounds(); // vor dem Ausblenden merken – versteckt hat Leaflet keine Größe
     karte.classList.add("drei");
-    this._3d = { ...(this._3d || {}), an: true };
+    this._3d = { ...(this._3d || {}), an: true, grenzen: [[lb.getWest(), lb.getSouth()], [lb.getEast(), lb.getNorth()]] };
     const ml = await ladeMaplibre();
     const c = this._karte.getCenter();
     if (!this._3d.map) {
@@ -1069,8 +1070,9 @@ class LanglaufKarteCard extends HTMLElement {
   _dreiDAusschnitt() {
     const map = this._3d?.map;
     if (!map || !this._karte) return;
-    const b = this._karte.getBounds();
-    map.fitBounds([[b.getWest(), b.getSouth()], [b.getEast(), b.getNorth()]], { padding: 10, pitch: 42, bearing: -10, duration: 0 });
+    const g = this._3d.grenzen;
+    if (!g || g[0][0] === g[1][0]) return;
+    map.fitBounds(g, { padding: 10, pitch: 42, bearing: -10, duration: 0, maxZoom: 15 });
   }
 
   // Antippen auf der Karte: normal direkt Details; im Vollbild erst ein kleines Info-Fenster,
