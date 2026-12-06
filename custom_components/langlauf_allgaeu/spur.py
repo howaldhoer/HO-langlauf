@@ -211,7 +211,9 @@ def auswerten(text: str) -> dict:
         except ValueError:
             pass
     laenge = _kum(auswahl)[-1]
+    start_m = next((round(p[2]) for p in auswahl if p[2] is not None), None)
     return {
+        "start_m": start_m,
         "c": c,
         "km": round(laenge / 1000, 2),
         "gesamt_km": round(gesamt / 1000, 2),

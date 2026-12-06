@@ -88,6 +88,9 @@ function sonneText(so, lang) {
   if (!lang) return `${SONNE[so.stufe] || ""} ${so.stufe}`;
   return `${SONNE[so.stufe] || ""} ${so.stufe} · ca. ${String(so.stunden).replace(".", ",")} von ${String(so.moeglich).replace(".", ",")} h direkte Sonne<div class="klein">Berg- und Talschatten aus dem Geländemodell; Wald ist nicht berücksichtigt.</div>`;
 }
+function eig(l, ...felder) {
+  return felder.some((f) => (l.eigene_felder || []).includes(f)) ? ` <span class="klein" title="Aus deinen eigenen Angaben bzw. deiner GPX-Spur">· eigene Daten</span>` : "";
+}
 function profilText(h, lang) {
   if (!h?.stufe) return lang ? "noch unbekannt (kein Verlauf)" : "";
   const [sym, t] = PROFIL[h.stufe] || ["", h.stufe];
@@ -340,18 +343,41 @@ class LanglaufKarteCard extends HTMLElement {
   // ------------------------------------------------------------ eigene Spur
   _spurBlock(l) {
     const e = l.eigene_spur;
+    const t = l.technik_eigen;
     const datum = (d) => (d ? d.slice(0, 10).split("-").reverse().join(".") : "–");
+    const kmT = (v) => String(v).replace(".", ",");
+    const verlauf = e?.verlauf || [];
     return `<div class="spur" style="margin:10px 0;padding:8px 10px;border:1px solid var(--divider-color);border-radius:8px">
       ${e ? `<div><b>✅ Eigene Spur</b> – gilt als Loipe, andere Verläufe sind ausgeblendet</div>
-        <div class="klein">${String(e.km).replace(".", ",")} km · aufgezeichnet ${datum(e.aufgezeichnet)}${e.dauer_min ? ` (${e.dauer_min} min)` : ""} · hochgeladen ${datum(e.hochgeladen)}${e.runden > 1 ? ` · ${e.runden} Runden, eine übernommen` : ""}</div>` :
+        <div class="klein">${kmT(e.km)} km · aufgezeichnet ${datum(e.aufgezeichnet)}${e.dauer_min ? ` (${e.dauer_min} min)` : ""} · hochgeladen ${datum(e.hochgeladen)}${e.runden > 1 ? ` · ${e.runden} Runden, eine übernommen` : ""}</div>` :
         `<div class="klein">Ihr kennt den echten Verlauf? Lade eine GPX-Datei hoch (Strava: Aktivität → ⋯ → GPX exportieren, Garmin Connect: Zahnrad → In GPX exportieren). Sie gilt dann als die Loipe.</div>`}
       <div style="margin-top:6px;display:flex;gap:6px;flex-wrap:wrap">
         <button id="spurwahl">📤 ${e ? "Neue Spur hochladen" : "Eigene Spur hochladen (GPX)"}</button>
-        ${e ? `<button id="spurweg">Eigene Spur entfernen</button>` : ""}
         <input type="file" id="spurdatei" accept=".gpx,application/gpx+xml,application/xml,text/xml" style="display:none">
       </div>
       <div id="spurvorschau"></div>
+      <div style="margin-top:8px"><b>Gespurt wird</b> <span class="klein">(deine Angabe, gilt vor allen Quellen)</span></div>
+      <div style="display:flex;gap:14px;flex-wrap:wrap;align-items:center;margin-top:2px">
+        <label><input type="checkbox" id="tsk" ${(t ? t.skating : hatSk(l)) ? "checked" : ""}> Skating</label>
+        <label><input type="checkbox" id="tkl" ${(t ? t.klassisch : hatKl(l)) ? "checked" : ""}> Klassisch</label>
+        ${t ? `<a href="#" id="tzurueck" class="klein">Angabe löschen (wieder laut Quellen)</a>` : `<span class="klein">derzeit laut Quellen</span>`}
+      </div>
+      ${verlauf.length ? `<details style="margin-top:8px"><summary class="klein">Hochgeladene Spuren (${verlauf.length} von max. 10, die neueste gilt)</summary>
+        <table style="margin-top:4px">${verlauf.map((v, i) => `<tr><td>${i === 0 ? "✅" : ""}</td><td>${datum(v.aufgezeichnet)}</td><td>${kmT(v.km)} km</td>
+          <td class="klein">hochgeladen ${datum(v.hochgeladen)}${v.datei ? `<br>${esc(v.datei)}` : ""}</td>
+          <td><button data-spurloeschen="${esc(v.hochgeladen)}" title="Diese Spur löschen">🗑</button></td></tr>`).join("")}</table>
+        <div class="klein">Löschst du die aktuelle Spur, gilt die nächstjüngere. Ohne Spur gelten wieder die offiziellen Daten.</div></details>` : ""}
     </div>`;
+  }
+
+  async _technik(l, zuruecksetzen) {
+    const box = this._root;
+    const daten = zuruecksetzen
+      ? { loipe: l.id, aktion: "technik", skating: null, klassisch: null }
+      : { loipe: l.id, aktion: "technik", skating: box.getElementById("tsk").checked, klassisch: box.getElementById("tkl").checked };
+    await this._hass.callApi("POST", "langlauf_allgaeu/spur", daten);
+    await this._neuLaden();
+    this._zeigeLoipe(l.id, false);
   }
 
   async _spurDatei(l, datei) {
@@ -386,8 +412,9 @@ class LanglaufKarteCard extends HTMLElement {
     }
   }
 
-  async _spurLoeschen(l) {
-    await this._hass.callApi("POST", "langlauf_allgaeu/spur", { loipe: l.id, aktion: "loeschen" });
+  async _spurLoeschen(l, hochgeladen) {
+    if (!confirm("Diese Spur wirklich löschen?")) return;
+    await this._hass.callApi("POST", "langlauf_allgaeu/spur", { loipe: l.id, aktion: "loeschen", hochgeladen });
     await this._neuLaden();
     this._zeigeLoipe(l.id, true);
   }
@@ -774,13 +801,13 @@ class LanglaufKarteCard extends HTMLElement {
       ${l.empfehlung ? `<div style="margin:6px 0"><span class="badge" style="background:${STUFE_FARBE[l.empfehlung.stufe]}">Empfehlung ${l.empfehlung.punkte}/100 · ${esc(l.empfehlung.stufe_text)}</span>
         <div class="klein" style="margin-top:3px">${esc(l.empfehlung.gruende.join(" · "))}</div></div>` : ""}
       <div class="raster">
-        <b>Skating</b><span>${hatSk(l) ? `${gespurtSymbol(l.skating_gespurt, l.frische)} ${kmL(l.skating_km)}` : "keine Skating-Spur"}</span>
-        <b>Klassisch</b><span>${hatKl(l) ? `${gespurtSymbol(l.klassisch_gespurt, l.frische)} ${kmL(l.klassisch_km)}` : "–"}</span>
-        <b>Schwierigkeit</b><span>${esc(l.schwierigkeit || "–")}</span>
-        <b>Geländeprofil</b><span>${profilText(l.hoehe, true)}${l.max_hoehendiff_m != null ? `<div class="klein">Betreiber: max. ${l.max_hoehendiff_m} m Höhenunterschied</div>` : ""}</span>
+        <b>Skating</b><span>${hatSk(l) ? `${gespurtSymbol(l.skating_gespurt, l.frische)} ${kmL(l.skating_km)}` : "keine Skating-Spur"}${eig(l, "laenge", "technik")}</span>
+        <b>Klassisch</b><span>${hatKl(l) ? `${gespurtSymbol(l.klassisch_gespurt, l.frische)} ${kmL(l.klassisch_km)}` : "–"}${eig(l, "laenge", "technik")}</span>
+        <b>Schwierigkeit</b><span>${esc(l.schwierigkeit || "–")}${eig(l, "schwierigkeit")}</span>
+        <b>Geländeprofil</b><span>${profilText(l.hoehe, true)}${l.max_hoehendiff_m != null ? `<div class="klein">${(l.eigene_felder || []).includes("hoehe") ? "Eigene Spur" : "Betreiber"}: max. ${l.max_hoehendiff_m} m Höhenunterschied</div>` : ""}</span>
         <b>Sonne (Mitte Jan.)</b><span>${sonneText(l.sonne, true)}</span>
-        <b>Starthöhe</b><span>${l.starthoehe_m != null ? `${l.starthoehe_m} m` : "–"}</span>
-        <b>Startpunkt</b><span>${esc(l.startpunkt || "–")}</span>
+        <b>Starthöhe</b><span>${l.starthoehe_m != null ? `${l.starthoehe_m} m` : "–"}${eig(l, "starthoehe")}</span>
+        <b>Startpunkt</b><span>${esc(l.startpunkt || "–")}${eig(l, "startpunkt")}</span>
         <b>Verortung</b><span>${GENAU_SYMBOL[l.genau] || ""} ${esc(l.genau_text)}${l.verortung_quelle ? `<div class="klein">${esc(l.verortung_quelle)}</div>` : ""}</span>
         <b>Entfernung</b><span>${l.entfernung_km != null ? `${Math.round(l.entfernung_km)} km Luftlinie` : "–"}</span>
         <b>Strecke</b><span>${l.eigene_spur ? `✅ Eigene Spur, gilt als Loipe (${String(l.eigene_spur.km).replace(".", ",")} km)` : l.osm_abschnitte || (this._geometrie?.wege || []).some((w) => w.lp === l.id) ? `Verlauf auf der Karte gelb markiert${l.verlauf_bestaetigt ? " (OpenStreetMap-Loipe, von dir bestätigt)" : l.osm_ueber_lage ? " (OpenStreetMap-Loipe, über die Lage am Startpunkt zugeordnet)" : ""}` : "noch kein Verlauf zugeordnet"}</span>
@@ -816,7 +843,13 @@ class LanglaufKarteCard extends HTMLElement {
     el.querySelector("#vweiter")?.addEventListener("click", () => this._naechsterVorschlag(lid));
     el.querySelector("#spurwahl")?.addEventListener("click", () => el.querySelector("#spurdatei").click());
     el.querySelector("#spurdatei")?.addEventListener("change", (e) => this._spurDatei(l, e.target.files?.[0]));
-    el.querySelector("#spurweg")?.addEventListener("click", () => this._spurLoeschen(l));
+    el.querySelectorAll("[data-spurloeschen]").forEach((b) => b.addEventListener("click", () => this._spurLoeschen(l, b.dataset.spurloeschen)));
+    el.querySelector("#tsk")?.addEventListener("change", () => this._technik(l, false));
+    el.querySelector("#tkl")?.addEventListener("change", () => this._technik(l, false));
+    el.querySelector("#tzurueck")?.addEventListener("click", (ev) => {
+      ev.preventDefault();
+      this._technik(l, true);
+    });
     const grenzen = this._hervorheben(lid);
     if (zoomen) {
       if (grenzen && l.lat != null) this._karte.fitBounds(grenzen.extend([l.lat, l.lon]), { maxZoom: 15, padding: [30, 30] });

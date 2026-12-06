@@ -69,7 +69,10 @@ class LanglaufSpurView(HomeAssistantView):
         aktion = daten.get("aktion")
         try:
             if aktion == "loeschen":
-                await c.async_spur_loeschen(lid)
+                await c.async_spur_loeschen(lid, daten.get("hochgeladen"))
+                return self.json({"ok": True})
+            if aktion == "technik":
+                await c.async_technik_setzen(lid, daten.get("skating"), daten.get("klassisch"))
                 return self.json({"ok": True})
             text = daten.get("gpx") or ""
             if len(text) > 15_000_000:

@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 DOMAIN = "langlauf_allgaeu"
-VERSION = "0.13.0"
+VERSION = "0.14.0"
 
 USER_AGENT = (
     "HomeAssistant-LanglaufAllgaeu/" + VERSION
