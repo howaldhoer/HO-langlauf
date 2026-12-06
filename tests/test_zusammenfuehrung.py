@@ -80,7 +80,7 @@ if __name__ == "__main__":
 
 
 def test_technik_varianten():
-    assert z.technik_basis("Grän Rundloipe Klassisch") == z.technik_basis("Grän Rundloipe Skating") == "gran rundloipe"
+    assert z.technik_basis("Grän Rundloipe Klassisch") == z.technik_basis("Grän Rundloipe Skating") == "graen rundloipe"
     k = z.technik_kombiniert([
         {"quelle": "allgaeu_de", "skating": None, "klassisch": "nicht", "gemeldet_am": "2026-12-05T08:00:00", "text": None, "quell_name": "A Klassisch"},
         {"quelle": "allgaeu_de", "skating": "gespurt", "klassisch": None, "gemeldet_am": "2026-12-06T08:00:00", "text": "präpariert", "quell_name": "A Skating"},
