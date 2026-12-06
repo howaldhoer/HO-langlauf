@@ -32,6 +32,24 @@
           "description": "Ein = Favorit, Aus = kein Favorit."
         }
       }
+    },
+    "verlauf_bestaetigen": {
+      "name": "Confirm trail route",
+      "description": "Answer to 'Is this the trail?': permanently assigns OpenStreetMap ski trail ways to a trail (yes) or excludes them (no).",
+      "fields": {
+        "loipe": {
+          "name": "Trail",
+          "description": "Trail ID."
+        },
+        "antwort": {
+          "name": "Answer",
+          "description": "On = yes, off = no."
+        },
+        "wege": {
+          "name": "Ways",
+          "description": "OpenStreetMap way IDs of the suggestion."
+        }
+      }
     }
   }
 }

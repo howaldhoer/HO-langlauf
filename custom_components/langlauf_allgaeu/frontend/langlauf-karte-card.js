@@ -277,7 +277,65 @@ class LanglaufKarteCard extends HTMLElement {
       if (d.quellen?.[k]?.fehler) teile.push(`⚠️ ${name}: nicht erreichbar`);
     }
     if (!this._geometrie?.wege?.length) teile.push("Streckenverläufe werden geladen …");
-    this._root.getElementById("stand").textContent = teile.join(" · ");
+    const stand = this._root.getElementById("stand");
+    stand.textContent = teile.join(" · ");
+    const offen = this._vorschlagsListe().length;
+    if (offen) {
+      const a = document.createElement("a");
+      a.href = "#";
+      a.style.marginLeft = "6px";
+      a.textContent = `· 🧭 ${offen} Verlauf-Vorschläge prüfen`;
+      a.addEventListener("click", (e) => {
+        e.preventDefault();
+        this._naechsterVorschlag(null);
+      });
+      stand.appendChild(a);
+    }
+  }
+
+  _hatVerlauf(l) {
+    return !!(l.osm_abschnitte || (this._geometrie?.wege || []).some((w) => w.lp === l.id));
+  }
+
+  // Loipen mit offenem Vorschlag, nächstgelegene zu Hause zuerst
+  _vorschlagsListe() {
+    const h = this._daten?.heim;
+    const d = (l) => (h && l.lat != null ? Math.hypot((l.lat - h.lat) * 111, (l.lon - h.lon) * 75) : 999);
+    return (this._daten?.loipen || []).filter((l) => l.verlauf_vorschlag && !this._hatVerlauf(l)).sort((a, b) => d(a) - d(b));
+  }
+
+  _naechsterVorschlag(nachLid) {
+    const liste = this._vorschlagsListe();
+    if (!liste.length) {
+      this._zeigeListe();
+      return;
+    }
+    const i = nachLid ? liste.findIndex((l) => l.id === nachLid) : -1;
+    const naechste = liste[(i + 1) % liste.length];
+    this._vorschlagModus = true;
+    this._zeigeLoipe(naechste.id, true);
+  }
+
+  async _vorschlagBeantworten(l, antwort) {
+    const v = l.verlauf_vorschlag;
+    const knoepfe = this._root.querySelectorAll(".vorschlag button");
+    knoepfe.forEach((k) => (k.disabled = true));
+    try {
+      await this._hass.callService("langlauf_allgaeu", "verlauf_bestaetigen", { loipe: l.id, antwort, wege: v.wege });
+      this._daten = await this._hass.callApi("GET", "langlauf_allgaeu/daten");
+      this._loipen = {};
+      for (const x of this._daten.loipen || []) this._loipen[x.id] = x;
+      this._geometrie = await this._hass.callApi("GET", "langlauf_allgaeu/geometrie");
+      this._zeichneWege();
+      this._zeichnen();
+      this._standZeigen();
+      if (antwort) this._naechsterVorschlag(l.id);
+      else this._zeigeLoipe(l.id, true); // ggf. nächster Vorschlag für dieselbe Loipe
+    } catch (e) {
+      knoepfe.forEach((k) => (k.disabled = false));
+      const box = this._root.querySelector(".vorschlag");
+      if (box) box.insertAdjacentHTML("beforeend", `<div class="fehler">Speichern fehlgeschlagen: ${esc(e.message || e)}</div>`);
+    }
   }
 
   // ------------------------------------------------------------------ Filter
@@ -430,6 +488,15 @@ class LanglaufKarteCard extends HTMLElement {
     this._hervorEbene.clearLayers();
     if (!lid || !this._geometrie?.wege) return null;
     const linien = this._geometrie.wege.filter((w) => w.lp === lid).map((w) => w.c);
+    const v = this._loipen[lid]?.verlauf_vorschlag;
+    if (!linien.length && v) {
+      const ids = new Set(v.wege.map(String));
+      const vl = this._geometrie.wege.filter((w) => ids.has(String(w.id))).map((w) => w.c);
+      if (!vl.length) return null;
+      const poly = L.polyline(vl, { renderer: this._linienRenderer, color: "#ff6d00", weight: 6, opacity: 0.9, dashArray: "8 8", interactive: false });
+      poly.addTo(this._hervorEbene);
+      return poly.getBounds();
+    }
     if (!linien.length) return null;
     const poly = L.polyline(linien, { renderer: this._linienRenderer, color: "#f4b400", weight: 9, opacity: 0.45, interactive: false });
     poly.addTo(this._hervorEbene);
@@ -559,6 +626,15 @@ class LanglaufKarteCard extends HTMLElement {
       <button class="knopf" id="gebiet">Gebiet ${esc(g.name)}</button>
       <h2><span class="stern ${l.favorit ? "an" : ""}" id="stern">${l.favorit ? "★" : "☆"}</span>${esc(l.titel)}</h2>
       <span class="badge" style="background:${FARBE[l.status]}">${esc(l.status_text)}</span>
+      ${l.verlauf_vorschlag && !this._hatVerlauf(l) ? `<div class="vorschlag" style="border:2px dashed #ff6d00;border-radius:8px;padding:8px;margin:8px 0">
+        <b>🧭 Ist das die Loipe?</b><br>
+        <span class="klein">Vorschlag aus OpenStreetMap (als Loipe eingetragen), auf der Karte orange gestrichelt:
+        ca. ${String(l.verlauf_vorschlag.laenge_km).replace(".", ",")} km${l.skating_km || l.klassisch_km ? ` (Loipe laut Quelle: ${String(l.skating_km || l.klassisch_km).replace(".", ",")} km)` : ""},
+        ${l.verlauf_vorschlag.abstand_km < 0.05 ? "direkt am Start" : `${Math.round(l.verlauf_vorschlag.abstand_km * 1000)} m vom ${l.genau === "ortsmitte" ? "Ortskern" : "Start"}`}${(l.verlauf_vorschlag.namen || []).length ? `, in OSM: „${esc(l.verlauf_vorschlag.namen.join("“, „"))}“` : ""}.</span><br>
+        <button class="knopf" id="vja">✔ Ja, das ist sie</button>
+        <button class="knopf" id="vnein">✘ Nein</button>
+        <button class="knopf" id="vweiter">Überspringen →</button>
+      </div>` : ""}
       <div class="raster">
         <b>Skating</b><span>${hatSk(l) ? `${gespurtSymbol(l.skating_gespurt, l.frische)} ${kmL(l.skating_km)}` : "keine Skating-Spur"}</span>
         <b>Klassisch</b><span>${hatKl(l) ? `${gespurtSymbol(l.klassisch_gespurt, l.frische)} ${kmL(l.klassisch_km)}` : "–"}</span>
@@ -568,7 +644,7 @@ class LanglaufKarteCard extends HTMLElement {
         <b>Startpunkt</b><span>${esc(l.startpunkt || "–")}</span>
         <b>Verortung</b><span>${GENAU_SYMBOL[l.genau] || ""} ${esc(l.genau_text)}${l.verortung_quelle ? `<div class="klein">${esc(l.verortung_quelle)}</div>` : ""}</span>
         <b>Entfernung</b><span>${l.entfernung_km != null ? `${Math.round(l.entfernung_km)} km Luftlinie` : "–"}</span>
-        <b>Strecke</b><span>${l.osm_abschnitte || (this._geometrie?.wege || []).some((w) => w.lp === l.id) ? `Verlauf auf der Karte gelb markiert${l.osm_ueber_lage ? " (OpenStreetMap-Loipe, über die Lage am Startpunkt zugeordnet)" : ""}` : "noch kein Verlauf zugeordnet"}</span>
+        <b>Strecke</b><span>${l.osm_abschnitte || (this._geometrie?.wege || []).some((w) => w.lp === l.id) ? `Verlauf auf der Karte gelb markiert${l.verlauf_bestaetigt ? " (OpenStreetMap-Loipe, von dir bestätigt)" : l.osm_ueber_lage ? " (OpenStreetMap-Loipe, über die Lage am Startpunkt zugeordnet)" : ""}` : "noch kein Verlauf zugeordnet"}</span>
         <b>Vertrauen</b><span>${prozent(l.vertrauen)}${l.entscheidende_quelle ? ` · entscheidend: ${esc(this._daten.quellen_namen?.[l.entscheidende_quelle] || l.entscheidende_quelle)}` : ""}</span>
         ${l.zuletzt_gespurt ? `<b>Zuletzt gespurt</b><span>${esc(datumText(l.zuletzt_gespurt).split(",")[0])} (laut Betreiber)</span>` : ""}
         <b>Herkunft</b><span>${esc(HERKUNFT[l.herkunft] || l.herkunft)}</span>
@@ -595,6 +671,9 @@ class LanglaufKarteCard extends HTMLElement {
     el.querySelector("#zurueck").addEventListener("click", () => this._zeigeListe());
     el.querySelector("#gebiet").addEventListener("click", () => this._zeigeGebiet(l.gebiet, true));
     el.querySelector("#stern").addEventListener("click", () => this._favorit(lid));
+    el.querySelector("#vja")?.addEventListener("click", () => this._vorschlagBeantworten(l, true));
+    el.querySelector("#vnein")?.addEventListener("click", () => this._vorschlagBeantworten(l, false));
+    el.querySelector("#vweiter")?.addEventListener("click", () => this._naechsterVorschlag(lid));
     const grenzen = this._hervorheben(lid);
     if (zoomen) {
       if (grenzen && l.lat != null) this._karte.fitBounds(grenzen.extend([l.lat, l.lon]), { maxZoom: 15, padding: [30, 30] });

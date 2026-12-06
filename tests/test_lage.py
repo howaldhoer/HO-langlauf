@@ -58,3 +58,14 @@ def test_relationen_liefern_namen_und_wege():
     assert set(wege) == {10, 11}  # Wanderweg ohne Loipen-Bezug bleibt draußen
     assert wege[10]["n"] == "Loipe Wiggensbach" and wege[11]["n"] == "Loipe Wiggensbach"
     assert wege[11]["g"] == "classic+skating"
+
+
+def test_vorschlag_und_bestaetigung():
+    wege = [{"id": 1, "n": "Dorfloipe", "c": linie(47.70, 10.30)}, {"id": 2, "n": None, "c": linie(47.80, 10.30)}]
+    loipen = [{"id": "a", "gebiet": "g", "lat": 47.705, "lon": 10.305, "km": 1.5, "hat_verlauf": False}]
+    v = geo.vorschlaege(loipen, wege, {})
+    assert v["a"]["wege"] == [1] and v["a"]["namen"] == ["Dorfloipe"] and 0.5 < v["a"]["abstand_km"] < 0.6
+    assert geo.vorschlaege(loipen, wege, {"a": ["1"]}) == {}  # abgelehnt -> kein erneuter Vorschlag
+    zuo = {"b": [0]}
+    erledigt = geo.bestaetigte_anwenden(wege, zuo, {"a": ["1"]})
+    assert erledigt == {"a"} and zuo == {"a": [0]} and wege[0]["lp"] == "a" and wege[0]["lz"] == "bestaetigt"

@@ -70,6 +70,25 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
             raise ServiceValidationError(f"Unbekanntes Gebiet bzw. unbekannte Loipe: {gebiet}")
         await coordinator.async_favorit_setzen(gebiet, call.data["favorit"])
 
+    async def _verlauf(call: ServiceCall) -> None:
+        coordinator = _coordinator()
+        lid = call.data["loipe"]
+        if lid not in coordinator.verortung:
+            raise ServiceValidationError(f"Unbekannte Loipe: {lid}")
+        await coordinator.async_verlauf_antwort(lid, call.data["antwort"], call.data["wege"])
+
+    hass.services.async_register(
+        DOMAIN,
+        "verlauf_bestaetigen",
+        _verlauf,
+        schema=vol.Schema(
+            {
+                vol.Required("loipe"): cv.string,
+                vol.Required("antwort"): cv.boolean,
+                vol.Required("wege"): vol.All(cv.ensure_list, [vol.Coerce(str)]),
+            }
+        ),
+    )
     hass.services.async_register(DOMAIN, "aktualisieren", _aktualisieren)
     hass.services.async_register(DOMAIN, "geometrie_aktualisieren", _geometrie)
     hass.services.async_register(

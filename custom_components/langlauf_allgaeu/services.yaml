@@ -12,3 +12,20 @@ favorit_setzen:
       default: true
       selector:
         boolean:
+verlauf_bestaetigen:
+  fields:
+    loipe:
+      required: true
+      example: kempten__st_mang
+      selector:
+        text:
+    antwort:
+      required: true
+      default: true
+      selector:
+        boolean:
+    wege:
+      required: true
+      example: "[123456, 123457]"
+      selector:
+        object:

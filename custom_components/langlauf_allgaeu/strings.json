@@ -32,6 +32,24 @@
           "description": "Ein = Favorit, Aus = kein Favorit."
         }
       }
+    },
+    "verlauf_bestaetigen": {
+      "name": "Loipenverlauf bestätigen",
+      "description": "Antwort auf „Ist das die Loipe?“: ordnet OpenStreetMap-Loipenwege dauerhaft einer Loipe zu (Ja) oder schließt sie aus (Nein).",
+      "fields": {
+        "loipe": {
+          "name": "Loipe",
+          "description": "Kennung der Loipe."
+        },
+        "antwort": {
+          "name": "Antwort",
+          "description": "Ein = ja, das ist die Loipe; Aus = nein."
+        },
+        "wege": {
+          "name": "Wege",
+          "description": "OpenStreetMap-Weg-IDs des Vorschlags."
+        }
+      }
     }
   }
 }

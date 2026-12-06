@@ -352,3 +352,83 @@ def lage_zuordnen(
             wege[i]["lz"] = "lage"
         ergebnis[lid] = netz
     return ergebnis
+
+
+# ------------------------------------------- Vorschläge zum Bestätigen (Nutzer entscheidet)
+def vorschlaege(
+    loipen: list[dict], wege: list[dict], abgelehnt: dict[str, list], max_abstand_km: float = 1.5
+) -> dict[str, dict]:
+    """Je Loipe ohne Verlauf das nächstgelegene freie OSM-Loipenstück als Vorschlag.
+
+    Nur Wege, die in OSM ausdrücklich Loipe sind (bzw. zu einer Loipen-Route gehören).
+    Bei großen Netzen werden nur die Wege im Umkreis der Loipenlänge vorgeschlagen.
+    Abgelehnte Wege (je Loipe) werden nicht erneut vorgeschlagen.
+    """
+    frei = [i for i, w in enumerate(wege) if not w.get("lp")]
+    netze = netze_bilden(wege, frei)
+    info = []
+    for netz in netze:
+        punkte = [p for i in netz for p in wege[i]["c"]]
+        info.append((netz, punkte, (
+            min(p[0] for p in punkte) - 0.015, max(p[0] for p in punkte) + 0.015,
+            min(p[1] for p in punkte) - 0.022, max(p[1] for p in punkte) + 0.022,
+        )))
+    erg: dict[str, dict] = {}
+    for l in loipen:
+        if l.get("hat_verlauf") or l.get("lat") is None:
+            continue
+        nein = {str(x) for x in abgelehnt.get(l["id"], [])}
+        bester = None
+        for netz, punkte, box in info:
+            if not (box[0] <= l["lat"] <= box[1] and box[2] <= l["lon"] <= box[3]):
+                continue
+            kandidaten = [i for i in netz if str(wege[i]["id"]) not in nein]
+            if not kandidaten:
+                continue
+            d = min(entfernung_km(l["lat"], l["lon"], p[0], p[1]) for i in kandidaten for p in wege[i]["c"])
+            if d <= max_abstand_km and (bester is None or d < bester[0]):
+                bester = (d, kandidaten)
+        if not bester:
+            continue
+        d, kandidaten = bester
+        km = l.get("km")
+        laenge = sum(_laenge_km(wege[i]["c"]) for i in kandidaten)
+        if laenge > (2.5 * km if km else 15):
+            # großes Netz: nur Wege im Umkreis der halben Loipenlänge um den Start
+            radius = max(1.0, (km or 6) / 2 + 0.3) + d
+            kandidaten = [
+                i for i in kandidaten
+                if min(entfernung_km(l["lat"], l["lon"], p[0], p[1]) for p in wege[i]["c"]) <= radius
+            ]
+            laenge = sum(_laenge_km(wege[i]["c"]) for i in kandidaten)
+        if not kandidaten:
+            continue
+        namen = sorted({wege[i].get("n") for i in kandidaten if wege[i].get("n")})
+        erg[l["id"]] = {
+            "wege": [wege[i]["id"] for i in kandidaten],
+            "abstand_km": round(d, 2),
+            "laenge_km": round(laenge, 1),
+            "namen": namen[:3],
+        }
+    return erg
+
+
+def bestaetigte_anwenden(wege: list[dict], zuordnung: dict[str, list[int]], bestaetigt: dict[str, list]) -> set[str]:
+    """Vom Nutzer bestätigte Zuordnungen haben Vorrang vor jeder Automatik."""
+    index = {str(w["id"]): i for i, w in enumerate(wege)}
+    erledigt = set()
+    for lid, ids in bestaetigt.items():
+        idx = [index[str(x)] for x in ids if str(x) in index]
+        if not idx:
+            continue
+        for andere, liste in zuordnung.items():
+            if andere != lid:
+                zuordnung[andere] = [i for i in liste if i not in idx]
+        for i in idx:
+            wege[i]["lp"] = lid
+            wege[i]["lz"] = "bestaetigt"
+        zuordnung[lid] = sorted(set(zuordnung.get(lid, [])) | set(idx))
+        erledigt.add(lid)
+    for andere in [k for k, v in zuordnung.items() if not v]:
+        del zuordnung[andere]
+    return erledigt

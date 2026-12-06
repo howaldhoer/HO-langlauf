@@ -530,6 +530,10 @@ class LanglaufCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 bezug.append({"id": lid, "name": la.loipen_name(loipe["name"]), "lat": lat, "lon": lon})
         wege = self.geometrie.get("wege", [])
         zuordnung = await self.hass.async_add_executor_job(geo.loipen_abgleichen, bezug, wege)
+        antworten = self.daten.setdefault("verlauf_antworten", {})
+        self.bestaetigt = geo.bestaetigte_anwenden(
+            wege, zuordnung, {lid: a["ja"] for lid, a in antworten.items() if a.get("ja")}
+        )
         # zweite Stufe (streng): freie Loipenstücke direkt am genauen Startpunkt
         lage_bezug = []
         for gkey, gebiet in self.daten["gebiete"].items():
@@ -548,6 +552,14 @@ class LanglaufCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         for lid, idx in lage.items():
             zuordnung[lid] = idx
         self.lage_zugeordnet = set(lage)
+        for eintrag in lage_bezug:
+            eintrag["hat_verlauf"] = eintrag["id"] in zuordnung
+            if eintrag.get("lat") is None:  # ohne Startpunkt: Ortsmitte als Bezug
+                g = self.daten["gebiete"].get(eintrag["gebiet"], {})
+                eintrag["lat"], eintrag["lon"] = g.get("lat"), g.get("lon")
+        self.vorschlaege = await self.hass.async_add_executor_job(
+            geo.vorschlaege, lage_bezug, wege, {lid: a.get("nein", []) for lid, a in antworten.items()}
+        )
         vok = geo.umlaut_vokabular(
             [w.get("n") for w in wege]
             + [sp.get("treffer") for sp in self.daten["startpunkte"].values()]
@@ -587,6 +599,8 @@ class LanglaufCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                     "titel": titel,
                     "wege": len(zuordnung.get(lid, [])),
                     "lage": lid in self.lage_zugeordnet,
+                    "bestaetigt": lid in self.bestaetigt,
+                    "vorschlag": self.vorschlaege.get(lid),
                     "quelle": k.get("quelle") or sp.get("treffer"),
                 }
         self.verortung = verortung
@@ -604,6 +618,20 @@ class LanglaufCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         return zaehler
 
     # ------------------------------------------------------------- Favoriten
+    async def async_verlauf_antwort(self, lid: str, antwort: bool, wege: list) -> None:
+        """Antwort auf „Ist das die Loipe?“ dauerhaft speichern und sofort anwenden."""
+        a = self.daten.setdefault("verlauf_antworten", {}).setdefault(lid, {"ja": [], "nein": []})
+        ids = [str(x) for x in wege]
+        if antwort:
+            a["ja"] = sorted(set(a.get("ja", [])) | set(ids))
+            a["nein"] = [x for x in a.get("nein", []) if x not in ids]
+        else:
+            a["nein"] = sorted(set(a.get("nein", [])) | set(ids))
+        a["am"] = dt_util.utcnow().isoformat()
+        await self._verorten()
+        await self._store.async_save(self.daten)
+        self._melden()
+
     async def async_favorit_setzen(self, key: str, favorit: bool) -> None:
         favs: list[str] = self.daten["favoriten"]
         if favorit and key not in favs:
@@ -880,6 +908,8 @@ class LanglaufCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                         "verortung_quelle": v.get("quelle"),
                         "osm_abschnitte": v.get("wege", 0),
                         "osm_ueber_lage": v.get("lage", False),
+                        "verlauf_bestaetigt": v.get("bestaetigt", False),
+                        "verlauf_vorschlag": v.get("vorschlag"),
                     }
                 )
         for lid, e in self.eigene_loipen.items():
