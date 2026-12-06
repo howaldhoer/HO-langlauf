@@ -5,12 +5,32 @@ Anmeldung: Basic-Auth mit Benutzer „API_KEY“ und dem persönlichen Schlüsse
 """
 from __future__ import annotations
 
+import re
+
 BASIS = "https://intervals.icu/api/v1"
 LANGLAUF_TYPEN = {"NordicSki"}
+# Typen, die Langlauf sein könnten (z. B. falsch zugeordnete Garmin-/Suunto-Modi) -> zur Prüfung
+UNKLARE_TYPEN = {"BackcountrySki", "Other", "Workout", "Ski", "Snowshoe"}
+_NAME = re.compile(r"langlauf|skating|skate|klassisch|classic|nordic|nordisch|xc|cross.?country|biathlon|loipe", re.I)
+_NICHT = {"Run", "Ride", "Walk", "Hike", "Swim", "VirtualRide", "VirtualRun", "WeightTraining", "AlpineSki",
+          "Snowboard", "RollerSki", "IceSkate", "InlineSkate", "TrailRun", "GravelRide", "MountainBikeRide", "EBikeRide"}
+
+
+def einstufen(a: dict) -> str:
+    """'ja' = Langlauf, 'pruefen' = könnte Langlauf sein, 'nein' = anderer Sport."""
+    typ, name = a.get("type") or "", a.get("name") or ""
+    if typ in LANGLAUF_TYPEN:
+        return "ja"
+    if _NAME.search(name):
+        # Name klingt nach Langlauf: bei falschem Modus auf der Uhr lieber nachfragen
+        return "pruefen" if typ in _NICHT else "ja"
+    if typ in UNKLARE_TYPEN:
+        return "pruefen"
+    return "nein"
 
 
 def ist_langlauf(a: dict) -> bool:
-    return a.get("type") in LANGLAUF_TYPEN
+    return einstufen(a) == "ja"
 
 
 def liste_url(athlet: str) -> str:

@@ -532,6 +532,12 @@ class LanglaufKarteCard extends HTMLElement {
              <button id="tbsync" style="margin-top:4px">⟳ Jetzt abgleichen</button>`
           : `<div class="klein">Noch keine Uhr verbunden. Einrichten unter Einstellungen → Geräte & Dienste → Langlauf Allgäu → Konfigurieren → „Konto hinzufügen“ (kostenloses intervals.icu-Konto mit verbundener Suunto- bzw. Garmin-Uhr).</div>`}
       </div>
+      ${tb.pruefen?.length ? `<div style="padding:8px;margin-bottom:8px;border:1px solid #ff6d00;border-radius:8px">
+        <b>⌚ Zu prüfen: War das Langlauf?</b>
+        ${tb.pruefen.map((p) => `<div style="display:flex;gap:6px;align-items:center;margin-top:6px">
+          <div style="flex:1">${esc(p.datum ? p.datum.split("-").reverse().join(".") : "")} · ${esc(p.konto)} · ${String(p.km).replace(".", ",")} km<div class="klein">„${esc(p.name || "")}“ – Typ ${esc(p.typ || "?")}</div></div>
+          <button data-pja="${esc(p.schluessel)}">Ja</button><button data-pnein="${esc(p.schluessel)}">Nein</button></div>`).join("")}
+      </div>` : ""}
       <div style="padding:8px;border:1px solid var(--divider-color);border-radius:8px">
         <b>➕ Aktivität eintragen</b>
         <div class="klein">GPX aus Garmin Connect oder der Suunto-App; mehrere Dateien auf einmal gehen auch. Ändert keine Loipe – zählt nur fürs Tagebuch.</div>
@@ -555,6 +561,12 @@ class LanglaufKarteCard extends HTMLElement {
     });
     el.querySelector("#saison")?.addEventListener("change", (ev) => this._zeigeTagebuch(ev.target.value));
     el.querySelector("#tbwahl").addEventListener("click", () => el.querySelector("#tbdatei").click());
+    const pruefen = async (schluessel, ja) => {
+      await this._hass.callApi("POST", "langlauf_allgaeu/tagebuch", { aktion: "pruefen", schluessel, ja });
+      this._zeigeTagebuch(s);
+    };
+    el.querySelectorAll("[data-pja]").forEach((b) => b.addEventListener("click", () => pruefen(b.dataset.pja, true)));
+    el.querySelectorAll("[data-pnein]").forEach((b) => b.addEventListener("click", () => pruefen(b.dataset.pnein, false)));
     el.querySelector("#tbsync")?.addEventListener("click", async (ev) => {
       ev.target.disabled = true;
       ev.target.textContent = "Gleiche ab …";

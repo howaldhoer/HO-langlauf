@@ -1296,6 +1296,8 @@ class LanglaufCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             "statistik": tb.statistik(eintraege),
             "konten": [k["name"] for k in ((getattr(self, "config_entry", None) and self.config_entry.options or {}).get("konten", []))],
             "sync": self.daten["quellen"].get("uhren"),
+            "pruefen": self.tagebuch.get("pruefen", []),
+            "typen": self.tagebuch.get("typen", {}),
         }
 
     async def async_uhren_sync(self) -> dict:
@@ -1322,9 +1324,21 @@ class LanglaufCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                     if antwort.status != 200:
                         raise ValueError(f"HTTP {antwort.status}")
                     liste = await antwort.json(content_type=None)
+                typen = self.tagebuch.setdefault("typen", {}).setdefault(k["name"], {})
+                pruefen = self.tagebuch.setdefault("pruefen", [])
                 for a in liste or []:
                     schluessel = f"intervals:{a.get('id')}"
-                    if not iv.ist_langlauf(a) or schluessel in importiert:
+                    typen[a.get("type") or "?"] = typen.get(a.get("type") or "?", 0) + (0 if schluessel in importiert else 1)
+                    if schluessel in importiert:
+                        continue
+                    stufe = iv.einstufen(a)
+                    if stufe == "pruefen":
+                        if not any(x["schluessel"] == schluessel for x in pruefen):
+                            pruefen.append({"schluessel": schluessel, "id": a.get("id"), "konto": k["name"], "typ": a.get("type"),
+                                            "name": a.get("name"), "datum": (a.get("start_date_local") or "")[:10],
+                                            "km": round((a.get("distance") or 0) / 1000, 1)})
+                        continue
+                    if stufe != "ja":
                         continue
                     daten = None
                     try:
@@ -1354,6 +1368,58 @@ class LanglaufCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             q["letzter_erfolg"] = q["letzter_versuch"]
         self._melden()
         return {"neu": neu, "fehler": fehler}
+
+    async def async_pruefen_antwort(self, schluessel: str, ja: bool) -> dict:
+        """Antwort auf „Ist das Langlauf?“ für eine unklare Uhr-Aktivität."""
+        pruefen = self.tagebuch.setdefault("pruefen", [])
+        p = next((x for x in pruefen if x["schluessel"] == schluessel), None)
+        if not p:
+            return {"ok": False}
+        self.tagebuch["pruefen"] = [x for x in pruefen if x["schluessel"] != schluessel]
+        self.tagebuch.setdefault("importiert", {})[schluessel] = True
+        if ja:
+            eintrag = getattr(self, "config_entry", None)
+            k = next((x for x in ((eintrag.options or {}).get("konten", []) if eintrag else []) if x["name"] == p["konto"]), None)
+            if k:
+                auth = aiohttp.BasicAuth("API_KEY", k["api_key"])
+                daten = None
+                try:
+                    async with self._session.get(iv.gpx_url(p["id"]), auth=auth, timeout=aiohttp.ClientTimeout(total=60)) as gx:
+                        if gx.status == 200:
+                            daten = await self.hass.async_add_executor_job(tb.auswerten, await gx.text())
+                except Exception as err:  # noqa: BLE001
+                    _LOGGER.debug("intervals.icu GPX %s: %s", p["id"], err)
+                if not daten:
+                    daten = {"start": None, "datum": p["datum"] or None, "dauer_min": None, "km": p["km"], "hm_auf": None, "c": []}
+                zuo = {"loipe": None, "sicherheit": "unbekannt", "anteil": 0}
+                if daten["c"]:
+                    linien, starts = self._loipen_linien()
+                    zuo = await self.hass.async_add_executor_job(tb.zuordnen, daten["c"], linien, starts)
+                await self._tagebuch_eintragen(daten, [p["konto"]], zuo["loipe"], zuo["sicherheit"], zuo["anteil"], "uhr", p.get("name"))
+        await self._tagebuch_store.async_save(self.tagebuch)
+        return {"ok": True}
+
+    async def async_uhren_typen(self, tage: int = 730) -> dict:
+        """Nur lesen: welche Aktivitätstypen liefern die verbundenen Uhren? (Diagnose, trägt nichts ein)"""
+        eintrag = getattr(self, "config_entry", None)
+        erg = {}
+        heute = self._jetzt_lokal().date()
+        for k in ((eintrag.options or {}).get("konten", []) if eintrag else []):
+            try:
+                async with self._session.get(iv.liste_url(k.get("athlet")), auth=aiohttp.BasicAuth("API_KEY", k["api_key"]),
+                                             params={"oldest": (heute - timedelta(days=tage)).isoformat(), "newest": heute.isoformat()},
+                                             timeout=aiohttp.ClientTimeout(total=60)) as antwort:
+                    liste = await antwort.json(content_type=None) if antwort.status == 200 else []
+                typen: dict = {}
+                for a in liste or []:
+                    t = typen.setdefault(a.get("type") or "?", {"anzahl": 0, "stufe": iv.einstufen(a), "beispiele": []})
+                    t["anzahl"] += 1
+                    if len(t["beispiele"]) < 3 and t["stufe"] != "nein":
+                        t["beispiele"].append(f"{(a.get('start_date_local') or '')[:10]} {a.get('name')} ({a.get('source')})")
+                erg[k["name"]] = typen
+            except Exception as err:  # noqa: BLE001
+                erg[k["name"]] = {"fehler": str(err)}
+        return erg
 
     def tagebuch_spur(self, eid: str) -> list:
         return next((e.get("c") or [] for e in self.tagebuch["eintraege"] if e["id"] == eid), [])

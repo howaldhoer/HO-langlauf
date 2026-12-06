@@ -47,6 +47,12 @@ def test_intervals_filter_und_zusammenfassung():
     iv = iu.module_from_spec(sp_)
     sp_.loader.exec_module(iv)
     assert iv.ist_langlauf({"type": "NordicSki"}) and not iv.ist_langlauf({"type": "Run"})
+    assert iv.einstufen({"type": "BackcountrySki", "name": "Morgenrunde"}) == "pruefen"
+    assert iv.einstufen({"type": "Other", "name": "Skating Flugplatz"}) == "ja"
+    assert iv.einstufen({"type": "Run", "name": "Langlauf Durach"}) == "pruefen"
+    assert iv.einstufen({"type": "Run", "name": "Feierabendrunde"}) == "nein"
+    assert iv.einstufen({"type": "RollerSki", "name": "Rollski"}) == "nein"
+    assert iv.einstufen({"type": "AlpineSki", "name": "Oberjoch"}) == "nein"
     z = iv.zusammenfassung({"start_date": "2026-12-20T09:15:00Z", "start_date_local": "2026-12-20T10:15:00",
                             "elapsed_time": 3600, "distance": 15230, "total_elevation_gain": 120.4})
     assert z["datum"] == "2026-12-20" and z["km"] == 15.23 and z["dauer_min"] == 60 and z["hm_auf"] == 120
