@@ -1,15 +1,17 @@
 {
- "_hinweis": "Eigene, in keiner Quelle geführte Loipen. Schlüssel = Loipen-ID. Felder: gebiet, ort, name, lat, lon, genau, quelle, beschreibung, skating_km, klassisch_km (null = unbekannt).",
+ "_hinweis": "Eigene, in keiner Quelle geführte Loipen. Schlüssel = Loipen-ID. Felder: gebiet, ort, name, lat, lon, genau, quelle, beschreibung, skating_km, klassisch_km (null = Länge unbekannt), skating/klassisch (true = Technik vorhanden, auch ohne bekannte Länge).",
  "kempten__durach_flugplatz": {
   "gebiet": "kempten",
   "ort": "Durach",
-  "name": "Flugplatz",
+  "name": "Flugplatz-Loipe",
   "beschreibung": "Runde über bzw. um das Flugplatzgelände Kempten-Durach (im Winter kein Flugbetrieb). Start am kleinen Friedhof.",
   "lat": 47.69234,
   "lon": 10.34507,
   "genau": "recherchiert",
-  "quelle": "Eigene Angabe (Luca); Startpunkt: Gemeindlicher Friedhof Durach bei Wenglings laut OSM – bitte bestätigen",
+  "quelle": "Eigene Angabe (Luca, bestätigt 06.12.2026); Startpunkt: Gemeindlicher Friedhof Durach bei Wenglings",
   "skating_km": null,
-  "klassisch_km": null
+  "klassisch_km": null,
+  "skating": true,
+  "klassisch": true
  }
 }

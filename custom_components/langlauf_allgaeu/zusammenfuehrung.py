@@ -254,7 +254,7 @@ def meldung_loipen_allgaeu(loipe: dict, gebiet_meldung: dict | None) -> dict | N
     return {
         "quelle": "loipen_allgaeu",
         "ebene": "loipe (Zeitstempel je Gebiet)",
-        "skating": wert(loipe.get("skating_gespurt")) if loipe.get("skating_km") else None,
+        "skating": wert(loipe.get("skating_gespurt")) if (loipe.get("skating_km") or loipe.get("hat_skating")) else None,
         "klassisch": wert(loipe.get("klassisch_gespurt")) if loipe.get("klassisch_km") else None,
         "gemeldet_am": gebiet_meldung["gemeldet_am"],
         "abgerufen_am": gebiet_meldung.get("abgerufen_am"),

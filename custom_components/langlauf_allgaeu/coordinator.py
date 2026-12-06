@@ -696,7 +696,10 @@ class LanglaufCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                     "skating_km": e.get("skating_km"), "klassisch_km": e.get("klassisch_km"),
                     "schwierigkeit": e.get("schwierigkeit"), "lat": e.get("lat"), "lon": e.get("lon"),
                     "genau": e.get("genau", "recherchiert"), "verortung_quelle": e.get("quelle"),
-                    "osm_abschnitte": 0, "technik_unbekannt": e.get("skating_km") is None and e.get("klassisch_km") is None,
+                    "osm_abschnitte": 0,
+                    "hat_skating": bool(e.get("skating") or e.get("skating_km")),
+                    "hat_klassisch": bool(e.get("klassisch") or e.get("klassisch_km")),
+                    "technik_unbekannt": not (e.get("skating") or e.get("klassisch") or e.get("skating_km") or e.get("klassisch_km")),
                 }
             )
         return alle
@@ -840,8 +843,8 @@ class LanglaufCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 meldungen[ziel].append(
                     zf.meldung_intermaps(
                         q, inter.get("seitenstand"), inter.get("abgerufen_am"),
-                        bool(l.get("skating_km")) or bool(l.get("technik_unbekannt")),
-                        bool(l.get("klassisch_km")) or bool(l.get("technik_unbekannt")),
+                        bool(l.get("skating_km") or l.get("hat_skating")) or bool(l.get("technik_unbekannt")),
+                        bool(l.get("klassisch_km") or l.get("hat_klassisch")) or bool(l.get("technik_unbekannt")),
                     )
                 )
 
@@ -850,8 +853,8 @@ class LanglaufCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         loipen_aus: dict[str, dict] = {}
         for l in alle:
             erg = zf.zusammenfuehren(meldungen.get(l["id"], []), jetzt)
-            hat_sk = bool(l.get("skating_km")) or bool(l.get("technik_unbekannt"))
-            hat_kl = bool(l.get("klassisch_km")) or bool(l.get("technik_unbekannt"))
+            hat_sk = bool(l.get("skating_km") or l.get("hat_skating")) or bool(l.get("technik_unbekannt"))
+            hat_kl = bool(l.get("klassisch_km") or l.get("hat_klassisch")) or bool(l.get("technik_unbekannt"))
             st = zf.status_schluessel(erg, hat_sk, hat_kl)
             loipen_aus[l["id"]] = {
                 **l,

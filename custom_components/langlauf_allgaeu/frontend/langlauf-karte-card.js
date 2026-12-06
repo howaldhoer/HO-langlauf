@@ -41,6 +41,13 @@ const esc = (t) =>
 const km = (v) => (v === null || v === undefined ? "–" : `${Number(v).toLocaleString("de-DE", { maximumFractionDigits: 1 })} km`);
 const gruppe = (st) => (st === "keine_meldung" ? "unbekannt" : st);
 
+const kmL = (v) => (v === null || v === undefined ? "Länge offen" : km(v));
+function hatKl(l) {
+  return !!(l.klassisch_km || l.hat_klassisch);
+}
+function hatSk(l) {
+  return !!(l.skating_km || l.hat_skating);
+}
 function alterText(h) {
   if (h === null || h === undefined) return "keine Meldung";
   if (h < 1) return "vor weniger als 1 h";
@@ -271,7 +278,7 @@ class LanglaufKarteCard extends HTMLElement {
     const g = this._daten.gebiete[l.gebiet];
     if (!f.status.includes(gruppe(l.status))) return false;
     if (f.fav && !l.favorit && !g?.favorit) return false;
-    if (f.nurSkating && !l.skating_km) return false;
+    if (f.nurSkating && !hatSk(l)) return false;
     if (f.maxKm && (l.entfernung_km == null || l.entfernung_km > f.maxKm)) return false;
     return true;
   }
@@ -366,7 +373,7 @@ class LanglaufKarteCard extends HTMLElement {
           fillOpacity: 1,
         });
         m.bindTooltip(
-          `<b>${esc(l.titel)}</b><br>${l.widerspruch?.length ? "⚠️ " : ""}${esc(l.status_text)}${l.vertrauen ? ` (${prozent(l.vertrauen)})` : ""}${l.skating_km ? ` · Skating ${km(l.skating_km)}` : " · nur klassisch"}${
+          `<b>${esc(l.titel)}</b><br>${l.widerspruch?.length ? "⚠️ " : ""}${esc(l.status_text)}${l.vertrauen ? ` (${prozent(l.vertrauen)})` : ""}${hatSk(l) ? ` · Skating ${kmL(l.skating_km)}` : " · nur klassisch"}${
             ungefaehr ? "<br><i>Startpunkt ungefähr (Ortsmitte)</i>" : ortsteil ? "<br><i>Startpunkt ungefähr (Ortsteil)</i>" : ""
           }`,
           { direction: "top", offset: [0, -6] }
@@ -468,7 +475,7 @@ class LanglaufKarteCard extends HTMLElement {
               <span class="stern ${l.favorit ? "an" : ""}" data-stern="${esc(l.id)}" title="Loipe als Favorit">${l.favorit ? "★" : "☆"}</span>
               <div style="flex:1">
                 <div class="name">${esc(l.titel)}</div>
-                <div class="klein">${l.skating_km ? `Skating ${km(l.skating_km)}` : "nur klassisch"}${l.klassisch_km ? ` · Klassisch ${km(l.klassisch_km)}` : ""}${l.schwierigkeit ? ` · ${esc(l.schwierigkeit)}` : ""}</div>
+                <div class="klein">${hatSk(l) ? `Skating ${kmL(l.skating_km)}` : "nur klassisch"}${hatKl(l) ? ` · Klassisch ${kmL(l.klassisch_km)}` : ""}${l.schwierigkeit ? ` · ${esc(l.schwierigkeit)}` : ""}</div>
                 <div class="klein">${l.entfernung_km != null ? `${Math.round(l.entfernung_km)} km Luftlinie · ` : ""}<span title="${esc(l.genau_text)}">${GENAU_SYMBOL[l.genau] || ""} ${l.genau === "ortsmitte" ? "Start ungefähr (Ortsmitte)" : l.genau === "ortsteil" ? "Start ungefähr (Ortsteil)" : "Start bekannt"}</span></div>
               </div>
               <span class="badge" style="background:${FARBE[l.status]};opacity:${l.vertrauen >= 0.7 ? 1 : 0.7}" title="Vertrauen ${prozent(l.vertrauen)}">${l.widerspruch?.length ? "⚠️ " : ""}${esc(l.status_text)}</span>
@@ -525,8 +532,8 @@ class LanglaufKarteCard extends HTMLElement {
       <h2><span class="stern ${l.favorit ? "an" : ""}" id="stern">${l.favorit ? "★" : "☆"}</span>${esc(l.titel)}</h2>
       <span class="badge" style="background:${FARBE[l.status]}">${esc(l.status_text)}</span>
       <div class="raster">
-        <b>Skating</b><span>${l.skating_km ? `${gespurtSymbol(l.skating_gespurt, l.frische)} ${km(l.skating_km)}` : "keine Skating-Spur"}</span>
-        <b>Klassisch</b><span>${l.klassisch_km ? `${gespurtSymbol(l.klassisch_gespurt, l.frische)} ${km(l.klassisch_km)}` : "–"}</span>
+        <b>Skating</b><span>${hatSk(l) ? `${gespurtSymbol(l.skating_gespurt, l.frische)} ${kmL(l.skating_km)}` : "keine Skating-Spur"}</span>
+        <b>Klassisch</b><span>${hatKl(l) ? `${gespurtSymbol(l.klassisch_gespurt, l.frische)} ${kmL(l.klassisch_km)}` : "–"}</span>
         <b>Schwierigkeit</b><span>${esc(l.schwierigkeit || "–")}</span>
         <b>Höhenunterschied</b><span>${l.max_hoehendiff_m != null ? `max. ${l.max_hoehendiff_m} m` : "–"}</span>
         <b>Starthöhe</b><span>${l.starthoehe_m != null ? `${l.starthoehe_m} m` : "–"}</span>
@@ -588,8 +595,8 @@ class LanglaufKarteCard extends HTMLElement {
         .map(
           (l) => `<tr class="klick" data-loipe="${esc(l.id)}">
             <td><b>${esc(l.titel)}</b><div class="klein">${esc(l.schwierigkeit || "")}</div></td>
-            <td>${l.skating_km ? `${gespurtSymbol(l.skating_gespurt, l.frische)} ${km(l.skating_km)}` : "–"}</td>
-            <td>${l.klassisch_km ? `${gespurtSymbol(l.klassisch_gespurt, l.frische)} ${km(l.klassisch_km)}` : "–"}</td>
+            <td>${hatSk(l) ? `${gespurtSymbol(l.skating_gespurt, l.frische)} ${kmL(l.skating_km)}` : "–"}</td>
+            <td>${hatKl(l) ? `${gespurtSymbol(l.klassisch_gespurt, l.frische)} ${kmL(l.klassisch_km)}` : "–"}</td>
             <td title="${esc(l.genau_text)}">${GENAU_SYMBOL[l.genau] || ""}</td></tr>`
         )
         .join("")}</table>
