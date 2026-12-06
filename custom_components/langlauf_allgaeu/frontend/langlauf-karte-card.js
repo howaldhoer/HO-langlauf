@@ -139,12 +139,40 @@ function grundkarten(L) {
     maxNativeZoom: 15,
     attribution: '<a href="https://s2maps.eu" target="_blank">Sentinel-2 cloudless</a> (EOX, Copernicus 2024)',
   });
+  // basemap.at liefert außerhalb Österreichs rein weiße Kacheln (JPEG ohne Transparenz).
+  // Deshalb jede Kachel über ein Canvas laden und reines Weiß durchsichtig machen –
+  // so scheint dort das Satellitenbild bzw. das bayerische Luftbild durch.
   const OrthoAT = L.TileLayer.extend({
-    getTileUrl(c) {
+    createTile(c, fertig) {
+      const leinwand = document.createElement("canvas");
+      leinwand.width = leinwand.height = 256;
+      const bild = new Image();
+      bild.crossOrigin = "anonymous";
+      bild.onload = () => {
+        try {
+          const g = leinwand.getContext("2d", { willReadFrequently: true });
+          g.drawImage(bild, 0, 0, 256, 256);
+          const d = g.getImageData(0, 0, 256, 256);
+          const px = d.data;
+          let weiss = 0;
+          for (let i = 0; i < px.length; i += 4) {
+            if (px[i] >= 250 && px[i + 1] >= 250 && px[i + 2] >= 250) {
+              px[i + 3] = 0;
+              weiss++;
+            }
+          }
+          if (weiss) g.putImageData(d, 0, 0);
+        } catch (e) {
+          /* ohne CORS: Kachel unverändert lassen */
+        }
+        fertig(null, leinwand);
+      };
+      bild.onerror = (e) => fertig(e, leinwand);
       const [lat, lon] = kachelMitte(c);
-      // nicht über Baden-Württemberg (dort liefert basemap.at nur Platzhalter)
-      if (lat > 47.6 && lon < 10.25) return LEER;
-      return L.TileLayer.prototype.getTileUrl.call(this, c);
+      if (lat > 47.6 && lon < 10.25) {
+        setTimeout(() => fertig(null, leinwand), 0); // Baden-Württemberg: nichts von basemap.at
+      } else bild.src = this.getTileUrl(c);
+      return leinwand;
     },
   });
   const oesterreich = new OrthoAT("https://mapsneu.wien.gv.at/basemap/bmaporthofoto30cm/normal/google3857/{z}/{y}/{x}.jpeg", {
