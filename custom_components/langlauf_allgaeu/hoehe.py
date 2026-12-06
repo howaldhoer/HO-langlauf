@@ -1,7 +1,8 @@
 """Höhenprofil der Loipenverläufe (nur zur Info und zum Filtern, nicht für die Empfehlung).
 
-Höhen kommen aus dem Copernicus-Geländemodell (90 m) über die kostenlose
-Open-Meteo-Elevation-API. Pro Strecke werden Stützpunkte im Abstand von etwa
+Höhen kommen aus dem europäischen Geländemodell EU-DEM (25 m, Copernicus)
+über die kostenlose öffentliche API von OpenTopoData (max. 100 Punkte je
+Abfrage, 1 Abfrage pro Sekunde, 1000 pro Tag). Pro Strecke werden Stützpunkte im Abstand von etwa
 100 m abgefragt; daraus entstehen Aufstieg, steilstes Stück und eine
 Einstufung für Skater.
 """
@@ -9,9 +10,10 @@ from __future__ import annotations
 
 import math
 
-URL = "https://api.open-meteo.com/v1/elevation"
+URL = "https://api.opentopodata.org/v1/eudem25m"
+TAGESBUDGET = 900  # Abfragen pro Tag, mit Luft unter dem Limit von 1000
 PRO_ABFRAGE = 100
-NAMENSNENNUNG = "Höhen: Copernicus DEM GLO-90 über Open-Meteo"
+NAMENSNENNUNG = "Höhen: EU-DEM v1.1 (Copernicus) über OpenTopoData"
 
 STUFEN = ("flach", "wellig", "hügelig", "anspruchsvoll")
 
@@ -97,6 +99,12 @@ def stufe(auf_pro_km: float | None, steil: float) -> str | None:
 
 def abfragen(punkte: list) -> list[dict]:
     """Punkte in Abfragen zu je 100 Koordinaten aufteilen (Parameter für die API)."""
-    return [{"latitude": ",".join(str(p[0]) for p in punkte[i:i + PRO_ABFRAGE]),
-             "longitude": ",".join(str(p[1]) for p in punkte[i:i + PRO_ABFRAGE])}
+    return [{"locations": "|".join(f"{p[0]},{p[1]}" for p in punkte[i:i + PRO_ABFRAGE])}
             for i in range(0, len(punkte), PRO_ABFRAGE)]
+
+
+def hoehen_aus(antwort: dict) -> list:
+    """Höhenwerte aus der Antwort (None außerhalb des Modells)."""
+    if not isinstance(antwort, dict) or antwort.get("status") != "OK":
+        raise ValueError(str((antwort or {}).get("error") or "unerwartete Antwort")[:200])
+    return [r.get("elevation") for r in antwort.get("results") or []]

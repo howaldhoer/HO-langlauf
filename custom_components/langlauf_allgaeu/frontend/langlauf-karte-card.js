@@ -81,6 +81,13 @@ const gespurtSymbol = (v, frische) =>
 
 const PROFIL = { flach: ["🟢", "flach"], wellig: ["🟡", "wellig"], "hügelig": ["🟠", "hügelig"], anspruchsvoll: ["🔴", "anspruchsvoll"] };
 const PROFIL_RANG = { flach: 1, wellig: 2, "hügelig": 3, anspruchsvoll: 4 };
+const SONNE = { sonnig: "☀️", "teils sonnig": "⛅", schattig: "🌑" };
+const SONNE_RANG = { schattig: 1, "teils sonnig": 2, sonnig: 3 };
+function sonneText(so, lang) {
+  if (!so?.stufe) return lang ? "noch nicht berechnet" : "";
+  if (!lang) return `${SONNE[so.stufe] || ""} ${so.stufe}`;
+  return `${SONNE[so.stufe] || ""} ${so.stufe} · ca. ${String(so.stunden).replace(".", ",")} von ${String(so.moeglich).replace(".", ",")} h direkte Sonne<div class="klein">Berg- und Talschatten aus dem Geländemodell; Wald ist nicht berücksichtigt.</div>`;
+}
 function profilText(h, lang) {
   if (!h?.stufe) return lang ? "noch unbekannt (kein Verlauf)" : "";
   const [sym, t] = PROFIL[h.stufe] || ["", h.stufe];
@@ -113,7 +120,7 @@ class LanglaufKarteCard extends HTMLElement {
   }
 
   _filterLaden() {
-    const standard = { status: STATUS_FILTER.map(([k]) => k), fav: false, maxKm: 0, nurSkating: false, pruefen: false, maxProfil: 0 };
+    const standard = { status: STATUS_FILTER.map(([k]) => k), fav: false, maxKm: 0, nurSkating: false, pruefen: false, maxProfil: 0, sonne: 0 };
     try {
       return { ...standard, ...(JSON.parse(localStorage.getItem(SPEICHER)) || {}) };
     } catch (e) {
@@ -367,6 +374,7 @@ class LanglaufKarteCard extends HTMLElement {
     if (f.nurSkating && !hatSk(l)) return false;
     if (f.maxKm && (l.entfernung_km == null || l.entfernung_km > f.maxKm)) return false;
     if (f.maxProfil && !(PROFIL_RANG[l.hoehe?.stufe] <= f.maxProfil)) return false;
+    if (f.sonne && !(SONNE_RANG[l.sonne?.stufe] >= f.sonne)) return false;
     return true;
   }
   _wegSichtbar(w) {
@@ -404,6 +412,9 @@ class LanglaufKarteCard extends HTMLElement {
        </select>
        <select id="maxprofil" title="Geländeprofil aus Höhendaten (nur Loipen mit bekanntem Verlauf)">
          ${[[0, "Alle Profile"], [1, "⛰ nur flach"], [2, "⛰ bis wellig"], [3, "⛰ bis hügelig"]].map(([v, t]) => `<option value="${v}" ${(f.maxProfil || 0) === v ? "selected" : ""}>${t}</option>`).join("")}
+       </select>
+       <select id="sonne" title="Direkte Sonne Mitte Januar laut Geländemodell (Wald nicht berücksichtigt)">
+         ${[[0, "Sonne egal"], [2, "☀️ mind. teils sonnig"], [3, "☀️ nur sonnig"]].map(([v, t]) => `<option value="${v}" ${(f.sonne || 0) === v ? "selected" : ""}>${t}</option>`).join("")}
        </select>`;
     el.querySelectorAll("[data-status]").forEach((c) =>
       c.addEventListener("click", () => {
@@ -426,6 +437,10 @@ class LanglaufKarteCard extends HTMLElement {
     });
     el.querySelector("#maxkm").addEventListener("change", (e) => {
       f.maxKm = Number(e.target.value);
+      this._filterGeaendert();
+    });
+    el.querySelector("#sonne").addEventListener("change", (e) => {
+      f.sonne = Number(e.target.value);
       this._filterGeaendert();
     });
     el.querySelector("#maxprofil").addEventListener("change", (e) => {
@@ -605,7 +620,7 @@ class LanglaufKarteCard extends HTMLElement {
               <span class="stern ${l.favorit ? "an" : ""}" data-stern="${esc(l.id)}" title="Loipe als Favorit">${l.favorit ? "★" : "☆"}</span>
               <div style="flex:1">
                 <div class="name">${esc(l.titel)}</div>
-                <div class="klein">${hatSk(l) ? `Skating ${kmL(l.skating_km)}` : "nur klassisch"}${hatKl(l) ? ` · Klassisch ${kmL(l.klassisch_km)}` : ""}${l.schwierigkeit ? ` · ${esc(l.schwierigkeit)}` : ""}${l.hoehe?.stufe ? ` · ${profilText(l.hoehe)}` : ""}</div>
+                <div class="klein">${hatSk(l) ? `Skating ${kmL(l.skating_km)}` : "nur klassisch"}${hatKl(l) ? ` · Klassisch ${kmL(l.klassisch_km)}` : ""}${l.schwierigkeit ? ` · ${esc(l.schwierigkeit)}` : ""}${l.hoehe?.stufe ? ` · ${profilText(l.hoehe)}` : ""}${l.sonne?.stufe ? ` · ${sonneText(l.sonne)}` : ""}</div>
                 <div class="klein">${l.entfernung_km != null ? `${Math.round(l.entfernung_km)} km Luftlinie · ` : ""}<span title="${esc(l.genau_text)}">${GENAU_SYMBOL[l.genau] || ""} ${l.genau === "ortsmitte" ? "Start ungefähr (Ortsmitte)" : l.genau === "ortsteil" ? "Start ungefähr (Ortsteil)" : "Start bekannt"}</span></div>
               </div>
               <span class="badge" style="background:${FARBE[l.status]};opacity:${l.vertrauen >= 0.7 ? 1 : 0.7}" title="Vertrauen ${prozent(l.vertrauen)}">${l.widerspruch?.length ? "⚠️ " : ""}${esc(l.status_text)}</span>
@@ -698,6 +713,7 @@ class LanglaufKarteCard extends HTMLElement {
         <b>Klassisch</b><span>${hatKl(l) ? `${gespurtSymbol(l.klassisch_gespurt, l.frische)} ${kmL(l.klassisch_km)}` : "–"}</span>
         <b>Schwierigkeit</b><span>${esc(l.schwierigkeit || "–")}</span>
         <b>Geländeprofil</b><span>${profilText(l.hoehe, true)}${l.max_hoehendiff_m != null ? `<div class="klein">Betreiber: max. ${l.max_hoehendiff_m} m Höhenunterschied</div>` : ""}</span>
+        <b>Sonne (Mitte Jan.)</b><span>${sonneText(l.sonne, true)}</span>
         <b>Starthöhe</b><span>${l.starthoehe_m != null ? `${l.starthoehe_m} m` : "–"}</span>
         <b>Startpunkt</b><span>${esc(l.startpunkt || "–")}</span>
         <b>Verortung</b><span>${GENAU_SYMBOL[l.genau] || ""} ${esc(l.genau_text)}${l.verortung_quelle ? `<div class="klein">${esc(l.verortung_quelle)}</div>` : ""}</span>

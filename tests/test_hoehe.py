@@ -36,4 +36,5 @@ def test_zusammenfassen_und_stufe():
 def test_abfragen_aufteilen():
     pkt = [(47.0 + i / 1000, 10.0) for i in range(250)]
     a = hh.abfragen(pkt)
-    assert len(a) == 3 and a[2]["latitude"].count(",") == 49
+    assert len(a) == 3 and a[2]["locations"].count("|") == 49
+    assert hh.hoehen_aus({"status": "OK", "results": [{"elevation": 701.5}, {"elevation": None}]}) == [701.5, None]
