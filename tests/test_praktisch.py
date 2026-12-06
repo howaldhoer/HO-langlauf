@@ -18,3 +18,8 @@ def test_kuratiert_hat_vorrang():
     p = pk.fuer_gebiet({"beschreibung": "Loipengebuehr 5,- Euro"}, {"gebuehr": "10 € pro Tag", "kostenlos": False, "quelle": "TVB"})
     assert p["gebuehr"] == "10 € pro Tag" and p["kostenlos"] is False and p["gebuehr_quelle"] == "TVB"
     assert pk.fuer_gebiet({"beschreibung": "Schöne Loipen."}, None)["gebuehr"] is None
+
+
+def test_abkuerzungen_und_loipenplan():
+    g = {"beschreibung": "Für 1,50 Euro ist bei der Tourist Info ein Loipenplan erhältlich. Für die Benutzung wird ein Beitrag von 2,00 EUR / Tag bzw. 20 EUR / Saison erhoben. Schön."}
+    assert pk.fuer_gebiet(g, None)["gebuehr"] == "Für die Benutzung wird ein Beitrag von 2,00 EUR / Tag bzw. 20 EUR / Saison erhoben."

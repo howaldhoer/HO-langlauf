@@ -12,11 +12,22 @@ _GEBUEHR = re.compile(r"geb(ü|ue)hr|ticket|beitrag|\beuro\b|€|kostenlos|koste
 _PARKEN = re.compile(r"\bP\b|park", re.I)
 
 
+_ABK = re.compile(r"(?:\b(?:bzw|u|ca|z\.B|evtl|inkl|ggf|Nr|St|max|min|usw|vgl|bspw|Std)|\d)\.$", re.I)
+_NICHT_GEBUEHR = re.compile(r"loipenplan|loipenkarte|karte\s+.*erh(ä|ae)ltlich|prospekt", re.I)
+
+
 def saetze(text: str | None, muster: re.Pattern) -> list[str]:
+    """Text in Sätze teilen (Abkürzungen wie „bzw.“, „u.“ oder „2.“ beenden keinen Satz)."""
     if not text:
         return []
-    teile = re.split(r"(?<=[.!])\s+", text.strip())
-    return [t.strip() for t in teile if muster.search(t)]
+    roh = re.split(r"(?<=[.!])\s+", text.strip())
+    teile: list[str] = []
+    for t in roh:
+        if teile and _ABK.search(teile[-1]):
+            teile[-1] += " " + t
+        else:
+            teile.append(t)
+    return [t.strip() for t in teile if muster.search(t) and not _NICHT_GEBUEHR.search(t)]
 
 
 def fuer_gebiet(gebiet: dict, kuratiert: dict | None) -> dict:
