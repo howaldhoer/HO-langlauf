@@ -75,7 +75,7 @@ const HERKUNFT = {
   eigene: "Eigene Loipe",
 };
 const STUFE_FARBE = { top: "#2e7d32", gut: "#7cb342", moeglich: "#f9a825", eher_nicht: "#9e9e9e" };
-const QUELLE_LINIE = { loipenportal: "Loipenportal", allgaeu_de: "allgaeu.de", outdooractive: "Outdooractive" };
+const QUELLE_LINIE = { loipenportal: "Loipenportal", allgaeu_de: "allgaeu.de", outdooractive: "Outdooractive", outdooractive_community: "Outdooractive-Community" };
 const gespurtSymbol = (v, frische) =>
   frische === "veraltet" || frische === "keine" ? "❔" : v === true ? "✅" : v === false ? "❌" : "❔";
 

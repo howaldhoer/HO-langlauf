@@ -117,7 +117,7 @@ class LanglaufCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         self.geometrie = (await self._geo_store.async_load()) or self.geometrie
         self.verlauf = (await self._verlauf_store.async_load()) or self.verlauf
         self.korrekturen = await self.hass.async_add_executor_job(self._korrekturen_lesen)
-        self.eigene_loipen, self.zuordnung_korrekturen, self.webcams = await self.hass.async_add_executor_job(
+        self.eigene_loipen, self.zuordnung_korrekturen, self.webcams, self.oa_zuordnung = await self.hass.async_add_executor_job(
             self._eigene_lesen
         )
         await self._verorten()
@@ -824,6 +824,11 @@ class LanglaufCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 if url in schon or any(f"i={t['oa_id']}" in u for u in schon):
                     continue  # schon über den Schneebericht geladen
                 auftraege.append((touren_ablage, t["oa_id"], url, t["name"], "outdooractive"))
+            # von Hand zugeordnete Outdooractive-Touren (daten/outdooractive.json)
+            for lid, z in (getattr(self, "oa_zuordnung", {}) or {}).items():
+                url = at.GPX.format(oa=z["oa"])
+                if url not in {a[2] for a in auftraege}:
+                    auftraege.append((touren_ablage, str(z["oa"]), url, z.get("name") or lid, "outdooractive"))
             gebremst = set()
             for ablage_, key, url, name, quelle in auftraege:
                 host = url.split("/")[2]
@@ -967,16 +972,16 @@ class LanglaufCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             q["fehler"] = str(err)
 
     @staticmethod
-    def _eigene_lesen() -> tuple[dict, dict, dict]:
+    def _eigene_lesen() -> tuple[dict, dict, dict, dict]:
         basis = Path(__file__).parent / "daten"
         ergebnis = []
-        for datei in ("eigene_loipen.json", "zuordnung.json", "webcams.json"):
+        for datei in ("eigene_loipen.json", "zuordnung.json", "webcams.json", "outdooractive.json"):
             try:
                 roh = json.loads((basis / datei).read_text(encoding="utf-8"))
             except (OSError, ValueError):
                 roh = {}
             ergebnis.append({k: v for k, v in roh.items() if not k.startswith("_")})
-        return ergebnis[0], ergebnis[1], ergebnis[2]
+        return ergebnis[0], ergebnis[1], ergebnis[2], ergebnis[3]
 
     # ------------------------------------------------------------ Auswertung
     def _alle_loipen(self) -> list[dict]:
@@ -1372,6 +1377,20 @@ class LanglaufCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                     ziel_l.update(lat=t["lat"], lon=t["lon"], genau="startpunkt",
                                   verortung_quelle="Startpunkt der Tour auf allgaeu.de")
 
+        nach_id = {l["id"]: l for l in alle + neue}
+        for lid, z in (getattr(self, "oa_zuordnung", {}) or {}).items():
+            ziel_l = nach_id.get(lid)
+            if ziel_l is None:
+                continue
+            url = f"https://www.outdooractive.com/de/r/{z['oa']}"
+            links = ziel_l.setdefault("links", [])
+            community = z.get("stufe") == "community"
+            if all(x["url"] != url for x in links):
+                links.append({"text": f"Strecke: Outdooractive ({'Community' if community else z.get('autor') or 'offiziell'})", "url": url})
+            zuordnung_info.setdefault(lid, []).append(
+                f"Verlauf: Outdooractive-Tour „{z.get('name')}“ von {z.get('autor') or '?'}" + (" (Community-Tour)" if community else "")
+            )
+
         alle.extend(neue)
         # recherchierte Startpunkte gelten auch für Loipen, die nur in anderen Quellen stehen
         for l in alle:
@@ -1562,6 +1581,23 @@ class LanglaufCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             wege.append({"id": f"oa{t['oa_id']}", "n": t["name"], "g": technik or None, "c": e["c"],
                          "lp": touren_ziel.get(t["oa_id"]), "q": "outdooractive",
                          "u": f"https://www.outdooractive.com/de/r/{t['oa_id']}"})
+        schon_ids = {w["id"] for w in wege}
+        for lid, z in (getattr(self, "oa_zuordnung", {}) or {}).items():
+            oa = str(z["oa"])
+            e = self.geometrie.get("touren", {}).get(oa)
+            if not e or not e.get("c") or f"oa{oa}" in schon_ids:
+                continue
+            community = z.get("stufe") == "community"
+            # Sicherheitsprüfung: Strecke muss in der Nähe des Loipenstarts liegen
+            l = (getattr(self, "auswertung", {}).get("loipen") or {}).get(lid) or {}
+            if l.get("lat") is not None and l.get("genau") not in ("ortsmitte", None):
+                naechst = min(geo.entfernung_km(l["lat"], l["lon"], p_[0], p_[1]) for p_ in e["c"])
+                if naechst > 3:
+                    _LOGGER.info("Outdooractive %s liegt %.1f km von %s entfernt – nicht zugeordnet", oa, naechst, lid)
+                    lid = None
+            wege.append({"id": f"oa{oa}", "n": z.get("name"), "g": None, "c": e["c"], "lp": lid,
+                         "q": "outdooractive_community" if community else "outdooractive",
+                         "u": f"https://www.outdooractive.com/de/r/{oa}"})
         agd_geo = self.geometrie.get("allgaeu", {})
         if agd_geo:
             ziele = getattr(self, "_allgaeu_ziel", {})

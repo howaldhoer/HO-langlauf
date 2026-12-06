@@ -1,0 +1,369 @@
+{
+ "_hinweis": "Von Hand geprüfte Zuordnung Loipe -> Outdooractive-Tour (Freigabe Outdooractive vom 06.12.2026 für alle veröffentlichten Touren). stufe: offiziell (Gemeinde/Tourismus/Betreiber/Redaktion) oder community (gut bewertete Nutzer-Tour). Quelle der Tour-Nummern: sichtbare Tourenliste auf outdooractive.com, Stand 06.12.2026.",
+ "wangen__laudorf_loipe": {
+  "oa": "64669861",
+  "name": "Laudorfer Loipe",
+  "autor": "Gästeamt - Tourist Information Wangen im Allgäu",
+  "stufe": "offiziell"
+ },
+ "wangen__koegelegg": {
+  "oa": "64670853",
+  "name": "Erweiterung über Kögelegg (Laudorf-Loipe)",
+  "autor": "Gästeamt - Tourist Information Wangen im Allgäu",
+  "stufe": "offiziell"
+ },
+ "wangen__vallerey": {
+  "oa": "64670902",
+  "name": "Erweiterung über Vallerey (Laudorf-Loipe)",
+  "autor": "Gästeamt - Tourist Information Wangen im Allgäu",
+  "stufe": "offiziell"
+ },
+ "leutkirch__5_bremberg_panoramaloipe": {
+  "oa": "1483732",
+  "name": "5 Brennberg-Panorama-Loipe",
+  "autor": "Touristinfo Leutkirch im Allgäu",
+  "stufe": "offiziell"
+ },
+ "leutkirch__8_skate_oval_urlau": {
+  "oa": "1546437",
+  "name": "8 Skate-Oval Urlau",
+  "autor": "Touristinfo Leutkirch im Allgäu",
+  "stufe": "offiziell"
+ },
+ "leutkirch__14_skatingrunde_herlazhofen": {
+  "oa": "1504646",
+  "name": "14 Skating-Runde Herlazhofen",
+  "autor": "Touristinfo Leutkirch im Allgäu",
+  "stufe": "offiziell"
+ },
+ "leutkirch__15_2_muehlbachloipe_kl_runde": {
+  "oa": "1515023",
+  "name": "15.2 Mühlbach-Loipe Kleine Runde",
+  "autor": "Touristinfo Leutkirch im Allgäu",
+  "stufe": "offiziell"
+ },
+ "leutkirch__16_gallusblick_hoehenloipe": {
+  "oa": "9246627",
+  "name": "16 Gallusblick-Höhen-Loipe",
+  "autor": "Touristinfo Leutkirch im Allgäu",
+  "stufe": "offiziell"
+ },
+ "leutkirch__17_kohlplatzloipe_wuchzenhofen": {
+  "oa": "1556948",
+  "name": "17 Kohlplatz-Loipe Wuchzenhofen",
+  "autor": "Touristinfo Leutkirch im Allgäu",
+  "stufe": "offiziell"
+ },
+ "leutkirch__18_steinbuehlloipe_wuchzenhofen": {
+  "oa": "1515021",
+  "name": "18 Steinbühl-Loipe Wuchzenhofen",
+  "autor": "Touristinfo Leutkirch im Allgäu",
+  "stufe": "offiziell"
+ },
+ "leutkirch__20_ausnanger_loipe": {
+  "oa": "1536033",
+  "name": "20 Ausnanger-Loipe",
+  "autor": "Touristinfo Leutkirch im Allgäu",
+  "stufe": "offiziell"
+ },
+ "leutkirch__21_skating_loipe_ausnang": {
+  "oa": "9237883",
+  "name": "21 Skating-Loipe Ausnang",
+  "autor": "Touristinfo Leutkirch im Allgäu",
+  "stufe": "offiziell"
+ },
+ "leutkirch__22_flutlicht_loipe_ausnang": {
+  "oa": "9347518",
+  "name": "22 Flutlicht-Loipe Ausnang",
+  "autor": "Touristinfo Leutkirch im Allgäu",
+  "stufe": "offiziell"
+ },
+ "argenbuehl__panoramaloipe_eglofs_aschen": {
+  "oa": "1547083",
+  "name": "Panoramaloipe Eglofs - Aschen",
+  "autor": "Gemeinde Argenbühl",
+  "stufe": "offiziell"
+ },
+ "argenbuehl__christazhofen_eisenharz": {
+  "oa": "1494900",
+  "name": "Verbindungsloipe Christazhofen - Eisenharz",
+  "autor": "Gemeinde Argenbühl",
+  "stufe": "offiziell"
+ },
+ "argenbuehl__eisenharz_eglofs": {
+  "oa": "1536745",
+  "name": "Verbindungsloipe Eisenharz - Eglofs",
+  "autor": "Gemeinde Argenbühl",
+  "stufe": "offiziell"
+ },
+ "isny_maierhoefen__kleinhaslacher_loipe": {
+  "oa": "1484406",
+  "name": "Kleinhaslacher Loipe",
+  "autor": "Isny Marketing GmbH",
+  "stufe": "offiziell"
+ },
+ "isny_maierhoefen__rohrdorfer_loipe": {
+  "oa": "1484392",
+  "name": "Rohrdorfer Loipe",
+  "autor": "Isny Marketing GmbH",
+  "stufe": "offiziell"
+ },
+ "isny_maierhoefen__jaegerhof_loipe": {
+  "oa": "1484396",
+  "name": "Jägerhofloipe",
+  "autor": "Isny Marketing GmbH",
+  "stufe": "offiziell"
+ },
+ "lindenberg__hansenweiher_lopie_4": {
+  "oa": "1381437",
+  "name": "Hansenweiher-Loipe",
+  "autor": "Lindenberg im Allgäu",
+  "stufe": "offiziell"
+ },
+ "lindenberg__loipe_gossholz_krankenhaus_waldsee_5": {
+  "oa": "24825291",
+  "name": "Loipe Goßholz - Nadenberg - Krankenhaus - zur Waldsee-Loipe",
+  "autor": "Lindenberg im Allgäu",
+  "stufe": "offiziell"
+ },
+ "lindenberg__zustiegsloipe_linmdenalpe_hallenbad_hansenweiherloipe": {
+  "oa": "24712725",
+  "name": "Zustiegsloipe Lindenalpe - Hallenbad/Hansenweiherloipe",
+  "autor": "Lindenberg im Allgäu",
+  "stufe": "offiziell"
+ },
+ "lindenberg__zustiegsloipe_austrasse_waldsee_hallenbad_hansenweiher": {
+  "oa": "24713490",
+  "name": "Zustiegsloipe Austraße",
+  "autor": "Lindenberg im Allgäu",
+  "stufe": "offiziell"
+ },
+ "lindenberg__anschlussloipe_hallenbad_scheidegg_waldsee_loipe": {
+  "oa": "24831493",
+  "name": "Anschlussloipe Hallenbad - Scheidegg - Waldsee-Loipe",
+  "autor": "Lindenberg im Allgäu",
+  "stufe": "offiziell"
+ },
+ "weiler_simmerberg__tobelrand_loipe": {
+  "oa": "1382922",
+  "name": "R20 Tobelrand-Loipe",
+  "autor": "Weiler im Allgäu",
+  "stufe": "offiziell"
+ },
+ "weiler_simmerberg__freibad_loipe": {
+  "oa": "1373972",
+  "name": "R22 Freibad-Loipe",
+  "autor": "Weiler im Allgäu",
+  "stufe": "offiziell"
+ },
+ "weiler_simmerberg__manklitzer_loipe": {
+  "oa": "1369434",
+  "name": "R24 Manklitzer-Loipe",
+  "autor": "Weiler im Allgäu",
+  "stufe": "offiziell"
+ },
+ "weiler_simmerberg__gr_obertrogener_runde": {
+  "oa": "1398477",
+  "name": "R25 Große Obertrogener-Runde",
+  "autor": "Weiler im Allgäu",
+  "stufe": "offiziell"
+ },
+ "weiler_simmerberg__kl_obertrogener_runde": {
+  "oa": "1398492",
+  "name": "R26 Kleine Obertrogener-Runde",
+  "autor": "Weiler im Allgäu",
+  "stufe": "offiziell"
+ },
+ "ottobeuren__sternloipe": {
+  "oa": "1556992",
+  "name": "Sternenloipe",
+  "autor": "Touristikamt Kur & Kultur Ottobeuren",
+  "stufe": "offiziell"
+ },
+ "ottobeuren__mondloipe": {
+  "oa": "1556986",
+  "name": "Mondloipe",
+  "autor": "Touristikamt Kur & Kultur Ottobeuren",
+  "stufe": "offiziell"
+ },
+ "ottobeuren__sonnenloipe": {
+  "oa": "1536104",
+  "name": "Sonnenloipe",
+  "autor": "Touristikamt Kur & Kultur Ottobeuren",
+  "stufe": "offiziell"
+ },
+ "ottobeuren__guenztalloipe_1": {
+  "oa": "1483796",
+  "name": "Günztalloipe 1",
+  "autor": "Touristikamt Kur & Kultur Ottobeuren",
+  "stufe": "offiziell"
+ },
+ "ottobeuren__guenztalloipe_2": {
+  "oa": "1483580",
+  "name": "Günztalloipe 2",
+  "autor": "Gemeinde Böhen (VG Ottobeuren)",
+  "stufe": "offiziell"
+ },
+ "altusried__altusried": {
+  "oa": "806204908",
+  "name": "Langlaufloipe Altusried",
+  "autor": "Markt Altusried",
+  "stufe": "offiziell"
+ },
+ "altusried__kimratshofen": {
+  "oa": "806206828",
+  "name": "Langlaufloipe Kimratshofen",
+  "autor": "Markt Altusried",
+  "stufe": "offiziell"
+ },
+ "altusried__krugzell": {
+  "oa": "806206838",
+  "name": "Langlaufloipe Krugzell",
+  "autor": "Markt Altusried",
+  "stufe": "offiziell"
+ },
+ "dietmannsried__2_schorenmoos": {
+  "oa": "1494007",
+  "name": "Schorenmoos",
+  "autor": "Markt Dietmannsried",
+  "stufe": "offiziell"
+ },
+ "dietmannsried__3_reichholzried_heusteig": {
+  "oa": "1546252",
+  "name": "Reicholzried",
+  "autor": "Markt Dietmannsried",
+  "stufe": "offiziell"
+ },
+ "dietmannsried__1_reichholzrieder_moos": {
+  "oa": "118972536",
+  "name": "Rundloipe Reichholzrieder Moos",
+  "autor": "Community",
+  "stufe": "community"
+ },
+ "buchenberg__wirlinger_wald": {
+  "oa": "1484192",
+  "name": "Loipe Wirlinger Wald",
+  "autor": "Allgäuer Seenland",
+  "stufe": "offiziell"
+ },
+ "kempten__durach": {
+  "oa": "1546262",
+  "name": "Durach",
+  "autor": "Gemeindeverwaltung Durach",
+  "stufe": "offiziell"
+ },
+ "kempten__durach_flugplatz": {
+  "oa": "1494681",
+  "name": "Flugplatzloipe",
+  "autor": "Gemeindeverwaltung Durach",
+  "stufe": "offiziell"
+ },
+ "kempten__stadtweiher_lugemanns": {
+  "oa": "1493982",
+  "name": "Stadtweiher - Lugemanns",
+  "autor": "Stadtmarketing Kempten GmbH",
+  "stufe": "offiziell"
+ },
+ "kempten__heiligkreuz": {
+  "oa": "109105274",
+  "name": "Heiligkreuzloipe",
+  "autor": "Community",
+  "stufe": "community"
+ },
+ "kaufbeuren__friesenrieder_tal": {
+  "oa": "1535913",
+  "name": "Kaufbeuren ins Friesenrieder Tal (Kf 5)",
+  "autor": "VG Eggenthal: Gemeinde Friesenried",
+  "stufe": "offiziell"
+ },
+ "kaufbeuren__aschtal": {
+  "oa": "1535916",
+  "name": "Im Aschtal (Kf 7) lange Variante",
+  "autor": "VG Eggenthal: Gemeinde Friesenried",
+  "stufe": "offiziell"
+ },
+ "stoetten__rossmoosstrasse": {
+  "oa": "1515291",
+  "name": "Loipenrunde an der Roßmoosstraße (St 3)",
+  "autor": "Gemeinde Stötten am Auerberg",
+  "stufe": "offiziell"
+ },
+ "aitrang__am_elbsee": {
+  "oa": "1514782",
+  "name": "Aitrang - Elbsee",
+  "autor": "Gemeinde Aitrang",
+  "stufe": "offiziell"
+ },
+ "unterthingau_oberthingau__rundkurs_kemptner_wald": {
+  "oa": "1515283",
+  "name": "Zum Kemptener Wald (U 1)",
+  "autor": "Markt Unterthingau",
+  "stufe": "offiziell"
+ },
+ "wald_lengenwang__rund_um_lengenwang": {
+  "oa": "1483719",
+  "name": "Rund um Lengenwang (Le 1)",
+  "autor": "Gemeinde Lengenwang",
+  "stufe": "offiziell"
+ },
+ "wald_lengenwang__luttenried_pflaubaumen": {
+  "oa": "1494579",
+  "name": "Über Luttenried und Pflaubaumen (Le 2)",
+  "autor": "Gemeinde Lengenwang",
+  "stufe": "offiziell"
+ },
+ "wald_lengenwang__oestlich_von_lengenwang": {
+  "oa": "1504611",
+  "name": "Östlich Lengenwang (Le 3)",
+  "autor": "Gemeinde Lengenwang",
+  "stufe": "offiziell"
+ },
+ "seeg_rueckholz__aleuthen_seeweiler": {
+  "oa": "1557252",
+  "name": "Loipe Aleuthen - Seeg - Seeweiler (Se 1)",
+  "autor": "Gemeinde Seeg",
+  "stufe": "offiziell"
+ },
+ "halblech_buching_trauchgau__bannwaldsee_loipe": {
+  "oa": "1494048",
+  "name": "Bannwaldsee-Loipe (B 1)",
+  "autor": "Tourismusverband Ostallgäu e.V.",
+  "stufe": "offiziell"
+ },
+ "lechbruck__sameister_schmuttersee": {
+  "oa": "1536020",
+  "name": "Über Sameister und Schmuttersee (Lb 1)",
+  "autor": "Gemeinde Lechbruck am See",
+  "stufe": "offiziell"
+ },
+ "rosshaupten__hocheggrunde": {
+  "oa": "1504911",
+  "name": "Rundkurs um die Alpe Hochegg (Ro 1) mittlere Variante",
+  "autor": "Tourist Information Roßhaupten",
+  "stufe": "offiziell"
+ },
+ "oberguenzburg_guenzach__basisrunde_skating": {
+  "oa": "1525440",
+  "name": "Obergünzburg Basisrunde",
+  "autor": "Markt Obergünzburg",
+  "stufe": "offiziell"
+ },
+ "oberguenzburg_guenzach__basisrunde_diagonal": {
+  "oa": "1556414",
+  "name": "Basisrunde komplett",
+  "autor": "Markt Obergünzburg",
+  "stufe": "offiziell"
+ },
+ "allgaeu__611cb58519610c5e3c89a751": {
+  "oa": "801008229",
+  "name": "Thalhofer Loipe",
+  "autor": "Outdooractive Redaktion",
+  "stufe": "offiziell"
+ },
+ "fischen__obermaiselstein_langenwang": {
+  "oa": "801009374",
+  "name": "Langenwanger Runde",
+  "autor": "Outdooractive Redaktion",
+  "stufe": "offiziell"
+ }
+}
