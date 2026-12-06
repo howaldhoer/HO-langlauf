@@ -133,7 +133,7 @@ function grundkarten(L) {
     subdomains: "abc",
     attribution: 'Karte: &copy; <a href="https://opentopomap.org" target="_blank">OpenTopoMap</a> (CC-BY-SA), Daten &copy; OpenStreetMap-Mitwirkende, SRTM',
   });
-  // Luftbild: Sentinel-2 als Grundlage, darüber Österreich (basemap.at) und Bayern (LDBV DOP20)
+  // Luftbild: Sentinel-2 als Grundlage, darüber Österreich (basemap.at), Baden-Württemberg (LGL DOP20) und Bayern (LDBV DOP20)
   const sentinel = L.tileLayer("https://tiles.maps.eox.at/wmts/1.0.0/s2cloudless-2024_3857/default/g/{z}/{y}/{x}.jpg", {
     maxZoom: 19,
     maxNativeZoom: 15,
@@ -161,7 +161,16 @@ function grundkarten(L) {
     maxZoom: 19,
     attribution: '<a href="https://www.geodaten.bayern.de" target="_blank">Bayer. Vermessungsverw.</a> (CC BY 4.0)',
   });
-  const luftbild = L.layerGroup([sentinel, oesterreich, bayern]);
+  const bw = L.tileLayer.wms("https://owsproxy.lgl-bw.de/owsproxy/ows/WMS_LGL-BW_ATKIS_DOP_20_C", {
+    layers: "IMAGES_DOP_20_RGB",
+    format: "image/png",
+    transparent: true,
+    minZoom: 12,
+    maxZoom: 19,
+    bounds: [[47.4, 7.2], [50.0, 10.7]],
+    attribution: 'LGL-BW (2026) <a href="https://www.govdata.de/dl-de/by-2-0" target="_blank">dl-de/by-2-0</a>, <a href="https://www.lgl-bw.de" target="_blank">www.lgl-bw.de</a>',
+  });
+  const luftbild = L.layerGroup([sentinel, oesterreich, bw, bayern]);
   return { Luftbild: luftbild, Karte: osm, "Topo-Karte": topo };
 }
 function pistenEbene(L) {
@@ -1088,15 +1097,18 @@ class LanglaufKarteCard extends HTMLElement {
     box.addEventListener("click", () => {
       this._tipp?.remove?.();
       this._vollbild(null, false);
-      this._zeigeLoipe(lid, false);
-      this._hervorheben(lid);
+      this._zeigeLoipe(lid, true);
       setTimeout(() => this._root.getElementById("seite")?.scrollIntoView({ behavior: "smooth", block: "start" }), 150);
     });
     this._tipp?.remove?.();
     if (this._3d?.an && this._3d.map) {
-      this._tipp = new window.maplibregl.Popup({ closeButton: true, maxWidth: "260px", offset: 8 }).setLngLat([latlng[1], latlng[0]]).setDOMContent(box).addTo(this._3d.map);
+      const map = this._3d.map;
+      map.easeTo({ center: [latlng[1], latlng[0]], duration: 400 });
+      map.once("moveend", () => {
+        this._tipp = new window.maplibregl.Popup({ closeButton: true, maxWidth: "240px", offset: 10 }).setLngLat([latlng[1], latlng[0]]).setDOMContent(box).addTo(map);
+      });
     } else {
-      this._tipp = this._L.popup({ maxWidth: 260, offset: [0, -4] }).setLatLng(latlng).setContent(box).openOn(this._karte);
+      this._tipp = this._L.popup({ maxWidth: 240, offset: [0, -4], autoPan: true, autoPanPadding: [20, 20] }).setLatLng(latlng).setContent(box).openOn(this._karte);
     }
     this._hervorheben(lid);
   }
@@ -1505,6 +1517,21 @@ class LanglaufKarteCard extends HTMLElement {
     this._zeichnen();
   }
 
+  _wachsBlock(g) {
+    const x = g.wachs;
+    if (!x) return "";
+    const grad = Number(x.temperatur).toLocaleString("de-DE", { maximumFractionDigits: 0 });
+    return `<div style="margin:8px 0;padding:8px 10px;border-radius:8px;background:rgba(42,111,219,.08);border-left:3px solid #2a6fdb">
+      <b>🧴 Wachstipp heute: ${esc(x.titel)}</b> <span class="klein">(Laufzeit ca. ${grad} °C${x.schnee && x.schnee !== "normal" ? `, ${esc(x.schnee)}` : ""})</span>
+      <div class="raster" style="margin-top:4px">
+        <b>Skating</b><span>${esc(x.skating)}</span>
+        <b>Klassisch</b><span>${esc(x.klassisch)}</span>
+      </div>
+      ${(x.hinweise || []).length ? `<div class="klein" style="margin-top:2px">${x.hinweise.map((h) => `• ${esc(h)}`).join("<br>")}</div>` : ""}
+      <div class="klein" style="opacity:.65;margin-top:2px">Aus dem Wetter geschätzt; Farben je Hersteller verschieden – auf die °C-Angabe der Packung achten.</div>
+    </div>`;
+  }
+
   _wetterBlock(g) {
     const w = g.wetter;
     if (!w) return "";
@@ -1523,6 +1550,7 @@ class LanglaufKarteCard extends HTMLElement {
       ${(w.hinweise || []).length ? `<div class="hinweis" style="margin:4px 0">${w.hinweise.map((h) => `• ${esc(h)}`).join("<br>")}</div>` : ""}
       ${prog ? `<table style="text-align:center"><tr>${prog}</tr></table>` : ""}
       <div class="klein" style="opacity:.7">${esc(this._daten?.wetter_namensnennung || "Open-Meteo.com")} · ${esc(this._daten?.hoehen_namensnennung || "")}</div>
+      ${this._wachsBlock(g)}
       ${(g.webcams || []).length ? `<div style="margin-top:6px">📷 <b>Webcams:</b> ${g.webcams.map((c) => `<a href="${esc(c.url)}" target="_blank" rel="noopener noreferrer">${esc(c.name)}</a>`).join(" · ")}</div>` : ""}`;
   }
 

@@ -45,6 +45,7 @@ from .quellen import intervals as iv
 from .quellen import fahrzeit as fz
 from .quellen import intermaps as im
 from .quellen import wetter as wt
+from . import wachs as wx
 from .quellen import loipen_allgaeu as la
 from .quellen import loipenportal as lp
 
@@ -2124,6 +2125,7 @@ class LanglaufCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 "skating_km_gespurt": st.get("skating_km_gespurt"),
                 "klassisch_km_gespurt": st.get("klassisch_km_gespurt"),
                 "wetter": (self.daten.get("wetter") or {}).get("gebiete", {}).get(key),
+                "wachs": wx.tipp((self.daten.get("wetter") or {}).get("gebiete", {}).get(key)),
                 "webcams": getattr(self, "webcams", {}).get(key, []),
                 "praktisch": pk.fuer_gebiet(g, (getattr(self, "praktisch", {}) or {}).get(key)),
             }
