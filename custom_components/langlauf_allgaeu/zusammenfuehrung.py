@@ -316,3 +316,32 @@ def meldung_allgaeu_de(q: dict, abgerufen_am: str | None) -> dict:
         "text": q.get("hinweis"),
         "quell_name": q["name"],
     }
+
+
+_TECHNIK_WORTE = {"klassisch", "classic", "skating", "skate", "kl", "sk", "und"}
+
+
+def technik_basis(name: str) -> str:
+    """'Grän Rundloipe Klassisch' / '… [kl + sk]' -> 'gran rundloipe' (ohne Technikangaben)."""
+    return " ".join(w for w in normiere(name).split() if w not in _TECHNIK_WORTE)
+
+
+def technik_kombiniert(teile: list[dict]) -> dict:
+    """Je Technik getrennt gemeldete Varianten derselben Loipe zu einer Meldung vereinen."""
+    def juengste(feld: str) -> dict | None:
+        mit = [t for t in teile if t.get(feld) is not None]
+        return max(mit, key=lambda t: t.get("gemeldet_am") or "") if mit else None
+
+    sk, kl = juengste("skating"), juengste("klassisch")
+    basis = max(teile, key=lambda t: t.get("gemeldet_am") or "")
+    texte = [t["text"] for t in teile if t.get("text")]
+    return {
+        **basis,
+        "skating": sk["skating"] if sk else None,
+        "klassisch": kl["klassisch"] if kl else None,
+        "gemeldet_am": max((t.get("gemeldet_am") or "" for t in teile), default="") or None,
+        "zuletzt_gespurt": max((t.get("zuletzt_gespurt") for t in teile if t.get("zuletzt_gespurt")), default=None),
+        "text": " · ".join(dict.fromkeys(texte)) or None,
+        "quell_name": ", ".join(t.get("quell_name") or "?" for t in teile),
+        "ebene": "loipe (je Technik getrennt gemeldet)",
+    }

@@ -1030,6 +1030,17 @@ class LanglaufCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 return lid
 
             zubringer = ("verbindung", "zubringer", "loipenanschluss", "einstieg")
+
+            def verbessere_lage(l: dict, q: dict, strecke) -> None:
+                """Ungenaue Startpunkte durch Koordinate/Strecke von allgaeu.de ersetzen."""
+                if l.get("genau") not in ("ortsmitte", "ortsteil", None):
+                    return
+                if strecke:
+                    l.update(lat=strecke[0][0], lon=strecke[0][1], genau="strecke",
+                             verortung_quelle="Streckenbeginn laut allgaeu.de (GPX)")
+                elif q.get("lat") is not None:
+                    l.update(lat=q["lat"], lon=q["lon"], genau="startpunkt",
+                             verortung_quelle="Koordinate von allgaeu.de")
             for ziel, teile in gruppen.items():
                 einzel = [zf.meldung_allgaeu_de(q, agd.get("abgerufen_am")) for q, _s, _g in teile]
                 if ziel.startswith("_neu_"):
@@ -1050,19 +1061,42 @@ class LanglaufCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                         l.setdefault("links", []).append(
                             {"text": "allgaeu.de", "url": ad.DETAIL_URL.format(slug=q.get("slug") or "")}
                         )
+                        verbessere_lage(l, q, teile[0][1])
                 else:
-                    gkey = (hat.get(ziel) or {}).get("gebiet")
-                    for (q, strecke, gebiete), m in zip(teile, einzel):
+                    # Varianten derselben Loipe (nur je Technik getrennt) zusammenfassen
+                    ziel_l = hat.get(ziel) or {}
+                    gkey = ziel_l.get("gebiet")
+                    untergruppen: dict[str, list] = {}
+                    for t, m in zip(teile, einzel):
+                        untergruppen.setdefault(zf.technik_basis(t[0]["name"]), []).append((t, m))
+                    zname = zf.technik_basis(ziel_l.get("name") or "")
+                    haupt = max(
+                        untergruppen,
+                        key=lambda b: max(geo.namens_aehnlichkeit(zname, b), geo.namens_aehnlichkeit(b, zname))
+                        - 0.01 * len(b),
+                    )
+                    for basis, glieder in untergruppen.items():
+                        kombi = zf.technik_kombiniert([m for _t, m in glieder]) if len(glieder) > 1 else glieder[0][1]
+                        namen = ", ".join(t[0]["name"] for t, _m in glieder)
+                        if basis == haupt or len(untergruppen) == 1:
+                            meldungen.setdefault(ziel, []).append(kombi)
+                            for (q, _s, _g), _m in glieder:
+                                self._allgaeu_ziel[q["id"]] = ziel
+                            zuordnung_info.setdefault(ziel, []).append(f"allgaeu.de: {namen}")
+                            continue
+                        (q, strecke, _g), _m = glieder[0]
                         if q["name"].lower().startswith(zubringer) or not gkey:
                             continue
+                        if len(glieder) > 1:
+                            q = {**q, "name": " ".join(w for w in q["name"].split() if geo.normiere(w) not in zf._TECHNIK_WORTE),
+                                 "skating": any(t[0].get("skating") for t, _m in glieder),
+                                 "klassisch": any(t[0].get("klassisch") for t, _m in glieder)}
+                            strecke = next((t[1] for t, _m in glieder if t[1]), None)
                         lid = neue_agd_loipe(q, strecke, gkey)
-                        meldungen[lid].append(m)
-                        self._allgaeu_ziel[q["id"]] = lid
-                        zuordnung_info.setdefault(lid, []).append(f"allgaeu.de: {q['name']} (Teil von {ziel})")
-                    meldungen.setdefault(ziel, []).append(zf.sammelmeldung(einzel))
-                    zuordnung_info.setdefault(ziel, []).append(
-                        "allgaeu.de (Teilstrecken): " + ", ".join(q["name"] for q, _s, _g in teile)
-                    )
+                        meldungen[lid].append(kombi)
+                        for (qq, _s, _g), _m in glieder:
+                            self._allgaeu_ziel[qq["id"]] = lid
+                        zuordnung_info.setdefault(lid, []).append(f"allgaeu.de: {namen}")
 
         alle.extend(neue)
         heim = (self.hass.config.latitude, self.hass.config.longitude)
