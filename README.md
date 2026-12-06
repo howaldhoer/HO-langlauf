@@ -66,8 +66,10 @@ Die Nutzung ist mit den Seitenbetreibern abgestimmt (private Nutzung, Quelle wir
 Die Integration liest bei jedem Abruf die Widget-Konfiguration (Schnittstellen-Adresse und
 clientseitigen Schlüssel) frisch aus dem HTML der Schneebericht-Seite und stellt dieselbe
 Anfrage wie das Widget. Der Schlüssel steht nirgends im Code und wird in Fehlermeldungen
-unkenntlich gemacht. GPX-Strecken werden nur von download.eberl-online.net geladen
-(je Strecke höchstens alle 30 Tage, 1 s Pause); Outdooractive-Strecken werden nur verlinkt.
+unkenntlich gemacht. GPX-Strecken werden von download.eberl-online.net und – mit Freigabe von Outdooractive
+(Mail vom 06.12.2026, private Nutzung über die bestehenden Download-Links) – von
+outdooractive.com geladen: je Strecke höchstens alle 30 Tage, 1 s Pause, Quellenangabe
+„Strecke: Outdooractive“ mit Link zur Tour.
 
 ## Wetter und Schnee (Schritt 3)
 

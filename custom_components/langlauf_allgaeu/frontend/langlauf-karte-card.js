@@ -74,7 +74,7 @@ const HERKUNFT = {
   allgaeu_de: "Nur im Schneebericht von allgaeu.de geführt",
   eigene: "Eigene Loipe",
 };
-const QUELLE_LINIE = { loipenportal: "Loipenportal", allgaeu_de: "allgaeu.de" };
+const QUELLE_LINIE = { loipenportal: "Loipenportal", allgaeu_de: "allgaeu.de", outdooractive: "Outdooractive" };
 const gespurtSymbol = (v, frische) =>
   frische === "veraltet" || frische === "keine" ? "❔" : v === true ? "✅" : v === false ? "❌" : "❔";
 
@@ -203,7 +203,7 @@ class LanglaufKarteCard extends HTMLElement {
       maxZoom: 18,
       referrerPolicy: "strict-origin-when-cross-origin",
       attribution:
-        '&copy; <a href="https://www.openstreetmap.org/copyright" target="_blank">OpenStreetMap</a>-Mitwirkende · Status: <a href="http://www.loipen-allgaeu.de/" target="_blank">loipen-allgaeu.de</a>',
+        '&copy; <a href="https://www.openstreetmap.org/copyright" target="_blank">OpenStreetMap</a>-Mitwirkende · Status: loipen-allgaeu.de, allgaeu.de, Loipenportal, Hörnerdörfer · Strecken teils: allgaeu.de, Loipenportal, <a href="https://www.outdooractive.com/" target="_blank">Outdooractive</a>',
     }).addTo(this._karte);
     this._wegeEbene = L.layerGroup().addTo(this._karte);
     this._punktEbene = L.layerGroup().addTo(this._karte);
@@ -412,7 +412,7 @@ class LanglaufKarteCard extends HTMLElement {
       });
       const technik = w.g ? w.g.replace("classic", "klassisch").replace("+", " + ") : "Technik unbekannt";
       const titel = loipe ? loipe.titel : w.n || "Loipenabschnitt";
-      if (w.q === "loipenportal" || w.q === "allgaeu_de") linie.setStyle({ weight: 5, opacity: frisch ? 0.95 : 0.75 });
+      if (QUELLE_LINIE[w.q]) linie.setStyle({ weight: 5, opacity: frisch ? 0.95 : 0.75 });
       linie.bindTooltip(
         `<b>${esc(titel)}</b><br>${esc(technik)}${w.l ? " · beleuchtet" : ""}${loipe ? ` · ${esc(loipe.status_text)}` : g ? ` · Gebiet ${esc(g.name)}` : ""}${
           loipe && w.n && w.n !== loipe.kurzname ? `<br><span style="opacity:.7">${QUELLE_LINIE[w.q] || "OSM"}: ${esc(w.n)}</span>` : QUELLE_LINIE[w.q] ? `<br><span style="opacity:.7">offizieller Verlauf (${QUELLE_LINIE[w.q]})</span>` : ""

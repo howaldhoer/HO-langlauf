@@ -18,7 +18,16 @@ SEITE = "https://www.allgaeu.de/draussen/schneebericht-pois?mappingField=6347b08
 MAPPING_FELD = "6347b084e1f76b6f39293feb"  # Kategorie „Langlaufen“ im Widget
 DETAIL_URL = "https://www.allgaeu.de/draussen/schneebericht-detail/#{slug}?mappingField=" + MAPPING_FELD
 SEITENGROESSE = 100
-GPX_ERLAUBT = ("https://download.eberl-online.net/",)
+# eberl-online: Teil der allgaeu.de-Freigabe; Outdooractive: Freigabe per Mail vom 06.12.2026
+# (private Nutzung über die bestehenden Download-Links, ohne eigenen Zugang)
+GPX_ERLAUBT = ("https://download.eberl-online.net/", "https://www.outdooractive.com/download.tour.gpx")
+OUTDOORACTIVE = "https://www.outdooractive.com/"
+
+
+def outdooractive_tour(gpx_url: str | None) -> str | None:
+    """Tourseite zu einem Outdooractive-Downloadlink (für die Quellenangabe)."""
+    m = re.search(r"outdooractive\.com/download\.tour\.gpx\?i=(\d+)", gpx_url or "")
+    return f"https://www.outdooractive.com/de/r/{m.group(1)}" if m else None
 HEADER = {"Origin": "https://www.allgaeu.de", "Referer": SEITE, "Accept": "application/json"}
 
 _KEY = re.compile(r'data-api-key="([^"]+)"')
@@ -110,6 +119,7 @@ def parse_pois(daten: list[dict]) -> list[dict]:
                 "aktualisiert_utc": p.get("updatedAt"),
                 "gpx": gpx or None,
                 "gpx_ladbar": bool(gpx) and gpx.startswith(GPX_ERLAUBT),
+                "gpx_quelle": "outdooractive" if gpx.startswith(OUTDOORACTIVE) else "allgaeu_de" if gpx else None,
                 "datenquelle": p.get("dataSource") or None,
                 "parkgebuehr": {"withFee": True, "withoutFee": False}.get(state.get("withWithoutParkingFee") or ""),
             }

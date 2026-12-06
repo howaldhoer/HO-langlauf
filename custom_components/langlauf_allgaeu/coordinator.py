@@ -1091,7 +1091,8 @@ class LanglaufCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                         "osm_abschnitte": 0,
                         "links": [{"text": "allgaeu.de", "url": ad.DETAIL_URL.format(slug=q.get("slug") or "")}]
                         + ([{"text": "Website des Orts", "url": q["website"]}] if q.get("website") else [])
-                        + ([{"text": "Strecke (Outdooractive)", "url": q["gpx"]}] if q.get("gpx") and not q.get("gpx_ladbar") else []),
+                        + ([{"text": "Strecke: Outdooractive", "url": ad.outdooractive_tour(q["gpx"])}]
+                           if ad.outdooractive_tour(q.get("gpx")) else []),
                     }
                 )
                 meldungen[lid] = []
@@ -1171,6 +1172,16 @@ class LanglaufCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                         for (qq, _s, _g), _m in glieder:
                             self._allgaeu_ziel[qq["id"]] = lid
                         zuordnung_info.setdefault(lid, []).append(f"allgaeu.de: {namen}")
+
+            # Quellenangabe Outdooractive auch bei zugeordneten (bestehenden) Loipen
+            nach_id = {l["id"]: l for l in alle + neue}
+            for q in agd["loipen"]:
+                tour = ad.outdooractive_tour(q.get("gpx"))
+                ziel_l = nach_id.get(self._allgaeu_ziel.get(q["id"]))
+                if tour and ziel_l is not None:
+                    links = ziel_l.setdefault("links", [])
+                    if all(x["url"] != tour for x in links):
+                        links.append({"text": "Strecke: Outdooractive", "url": tour})
 
         alle.extend(neue)
         # recherchierte Startpunkte gelten auch für Loipen, die nur in anderen Quellen stehen
@@ -1316,5 +1327,6 @@ class LanglaufCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                     continue
                 technik = "+".join(t for t, an in (("classic", q.get("klassisch")), ("skating", q.get("skating"))) if an)
                 wege.append({"id": f"ad{pid}", "n": q["name"], "g": technik or None, "c": eintrag["c"],
-                             "lp": ziele.get(pid), "q": "allgaeu_de"})
+                             "lp": ziele.get(pid), "q": q.get("gpx_quelle") or "allgaeu_de",
+                             "u": ad.outdooractive_tour(q.get("gpx"))})
         return wege

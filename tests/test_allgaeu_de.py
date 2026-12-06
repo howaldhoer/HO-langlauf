@@ -31,7 +31,9 @@ def test_parse_pois():
     assert g["gpx_ladbar"] and g["ort"] == "Blaichach" and g["schwierigkeit"] == "schwer"
     assert t["skating"] is True and t["klassisch"] is False and t["land"] == "Österreich"
     assert w["lat"] is None and w["gpx"] is None
-    assert f["status"] == "offen" and not f["gpx_ladbar"]  # Outdooractive: nur Link
+    assert f["status"] == "offen" and f["gpx_ladbar"] and f["gpx_quelle"] == "outdooractive"  # Freigabe 06.12.2026
+    assert ad.outdooractive_tour(f["gpx"]) == "https://www.outdooractive.com/de/r/20925526"
+    assert g["gpx_quelle"] == "allgaeu_de" and ad.outdooractive_tour(g["gpx"]) is None
     assert f["gespurt_am_utc"] == "2026-02-19T23:00:00.000Z|07:30:00"
     assert n["status"] == "unbekannt"
 
