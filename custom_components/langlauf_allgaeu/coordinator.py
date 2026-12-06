@@ -186,7 +186,8 @@ class LanglaufCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             if await self._startpunkte_ermitteln():
                 await self._store.async_save(self.daten)
             await self._verorten()
-            self.async_set_updated_data(self.daten)
+        # erst nach Freigabe der Sperre melden, damit "läuft" korrekt auf aus springt
+        self.async_set_updated_data(self.daten)
 
     async def _gebiet_abrufen(self, name: str) -> None:
         url = LA_GEBIET.format(name=quote(name))
@@ -457,6 +458,12 @@ class LanglaufCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 bezug.append({"id": lid, "name": la.loipen_name(loipe["name"]), "lat": lat, "lon": lon})
         wege = self.geometrie.get("wege", [])
         zuordnung = await self.hass.async_add_executor_job(geo.loipen_abgleichen, bezug, wege)
+        vok = geo.umlaut_vokabular(
+            [w.get("n") for w in wege]
+            + [sp.get("treffer") for sp in self.daten["startpunkte"].values()]
+            + list(GEO_ABFRAGE.values())
+            + [g["name"] for g in self.daten["gebiete"].values()]
+        )
 
         verortung: dict[str, dict] = {}
         for gkey, gebiet in self.daten["gebiete"].items():
@@ -464,10 +471,10 @@ class LanglaufCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 lid = self.loipen_id(gkey, loipe)
                 k = self.korrekturen.get(lid, {})
                 sp = self.daten["startpunkte"].get(lid) or {}
-                name = k.get("name") or la.loipen_name(loipe["name"])
+                name = k.get("name") or geo.schoener_name(la.loipen_name(loipe["name"]), vok)
                 ort = k.get("ort") or sp.get("ort") or gebiet["name"]
                 if k.get("lat") is not None:
-                    lat, lon, genau = k["lat"], k["lon"], "recherchiert"
+                    lat, lon, genau = k["lat"], k["lon"], k.get("genau", "recherchiert")
                 elif sp.get("lat") is not None:
                     lat, lon, genau = sp["lat"], sp["lon"], sp.get("genau", "startpunkt")
                 elif lid in zuordnung and gebiet.get("lat") is not None:

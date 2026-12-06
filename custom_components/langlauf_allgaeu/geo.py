@@ -181,3 +181,51 @@ def naechster_endpunkt(wege: list[dict], indizes: list[int], lat: float, lon: fl
             if d < best_d:
                 best, best_d = p, d
     return best
+
+
+# ------------------------------------------------------------- Umlaute in Namen
+_RUECK = (("ae", "ä"), ("oe", "ö"), ("ue", "ü"), ("Ae", "Ä"), ("Oe", "Ö"), ("Ue", "Ü"))
+
+
+def umlaut_vokabular(texte) -> dict[str, str]:
+    """Wörter mit Umlaut/ß aus Referenztexten: {umschrift_klein: original}."""
+    import re as _re
+
+    vok: dict[str, str] = {}
+    for t in texte:
+        for wort in _re.findall(r"[A-Za-zÄÖÜäöüß]+", t or ""):
+            if any(c in wort for c in "äöüÄÖÜß"):
+                um = wort
+                for a, b in (("ä", "ae"), ("ö", "oe"), ("ü", "ue"), ("Ä", "Ae"), ("Ö", "Oe"), ("Ü", "Ue"), ("ß", "ss")):
+                    um = um.replace(a, b)
+                vok.setdefault(um.lower(), wort)
+    return vok
+
+
+def schoener_name(name: str, vok: dict[str, str]) -> str:
+    """Umschriften (ue/oe/ae/ss) durch Umlaute ersetzen, wenn das Wort so belegt ist.
+
+    Auch Wortanfänge zusammengesetzter Wörter werden erkannt (Gruentenseeloipe ->
+    Grüntenseeloipe, wenn 'Grüntensee' belegt ist).
+    """
+    import re as _re
+
+    def ersetze(m):
+        wort = m.group(0)
+        klein = wort.lower()
+        if not any(x in klein for x in ("ae", "oe", "ue", "ss")):
+            return wort
+        if klein in vok:
+            treffer = vok[klein]
+        else:
+            # längster belegter Wortanfang (mind. 5 Zeichen)
+            treffer = None
+            for n in range(len(klein) - 1, 4, -1):
+                if klein[:n] in vok:
+                    treffer = vok[klein[:n]] + wort[n:]
+                    break
+            if treffer is None:
+                return wort
+        return treffer[0].upper() + treffer[1:] if wort[0].isupper() else treffer[0].lower() + treffer[1:]
+
+    return _re.sub(r"[A-Za-zÄÖÜäöüß]+", ersetze, name)
