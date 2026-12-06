@@ -98,7 +98,6 @@ class GebietSensor(_Basis):
             return None
         return st.get("skating_km_gespurt")
 
-    @property
     def _wetter(self) -> dict[str, Any]:
         w = (self.coordinator.daten.get("wetter") or {}).get("gebiete", {}).get(self._key) or {}
         return {
@@ -109,6 +108,7 @@ class GebietSensor(_Basis):
             "wetter_hinweise": w.get("hinweise") or [],
         }
 
+    @property
     def extra_state_attributes(self) -> dict[str, Any]:
         g = self.coordinator.daten["gebiete"].get(self._key, {})
         st = self.coordinator.gebiet_status(self._key)
