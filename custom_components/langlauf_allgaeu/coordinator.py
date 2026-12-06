@@ -344,6 +344,8 @@ class LanglaufCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                         if not wege:
                             raise ValueError("Overpass lieferte keine Loipen")
                         self.geometrie = {
+                            # andere Quellen (Loipenportal, allgaeu.de) behalten
+                            **{k: v for k, v in self.geometrie.items() if k not in ("wege", "abgerufen_am", "quelle")},
                             "abgerufen_am": dt_util.utcnow().isoformat(),
                             "quelle": url,
                             "wege": wege,
