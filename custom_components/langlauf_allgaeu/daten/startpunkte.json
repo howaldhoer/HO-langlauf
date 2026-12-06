@@ -496,5 +496,82 @@
   "ort": "Isny",
   "genau": "ortsteil",
   "quelle": "OSM: Rotmoos (Isny) – Verbindungsloipe Rotmoosloipe–Eisenharz"
+ },
+ "ottobeuren__sternloipe": {
+  "lat": 47.92881,
+  "lon": 10.28712,
+  "ort": "Ottobeuren",
+  "genau": "recherchiert",
+  "quelle": "OSM: Allgäuer Volkssternwarte Ottobeuren (Quelle: P Sternwarte)"
+ },
+ "kaufbeuren__sattlers_buckel": {
+  "lat": 47.83526,
+  "lon": 10.56205,
+  "ort": "Kaufbeuren",
+  "genau": "recherchiert",
+  "quelle": "OSM: Wenglinger Steige"
+ },
+ "aitrang__ebenhofen": {
+  "lat": 47.81578,
+  "lon": 10.62262,
+  "ort": "Biessenhofen",
+  "genau": "ortsteil",
+  "quelle": "OSM: Ortsteil Ebenhofen"
+ },
+ "seeg_rueckholz__guggemoos_rueckholz": {
+  "lat": 47.65099,
+  "lon": 10.56138,
+  "ort": "Rückholz",
+  "genau": "ortsteil",
+  "quelle": "OSM: Guggemoosen (Quelle: P GH Guggemoos) – bitte prüfen"
+ },
+ "rosshaupten__nachtloipe": {
+  "lat": 47.64625,
+  "lon": 10.72077,
+  "ort": "Roßhaupten",
+  "genau": "recherchiert",
+  "quelle": "OSM: Skilift Roßhaupten (Alte Reite)"
+ },
+ "rosshaupten__rupere_wanderloipe": {
+  "lat": 47.64625,
+  "lon": 10.72077,
+  "ort": "Roßhaupten",
+  "genau": "recherchiert",
+  "quelle": "OSM: Skilift Roßhaupten (Alte Reite)"
+ },
+ "unterjoch__hotzenrunde": {
+  "lat": 47.53786,
+  "lon": 10.43128,
+  "ort": "Bad Hindelang",
+  "genau": "recherchiert",
+  "quelle": "OSM: Sonnenhanglift Unterjoch"
+ },
+ "unterjoch__moosrunde": {
+  "lat": 47.53786,
+  "lon": 10.43128,
+  "ort": "Bad Hindelang",
+  "genau": "recherchiert",
+  "quelle": "OSM: Sonnenhanglift Unterjoch"
+ },
+ "fischen__unterthalhofer_runde": {
+  "lat": 47.45897,
+  "lon": 10.27971,
+  "ort": "Fischen",
+  "genau": "recherchiert",
+  "quelle": "OSM: Waldfestplatz Au-Thalhofen (Quelle: P Waldfest)"
+ },
+ "kleinwalsertal__steinbock_loipe_weiher_baad": {
+  "lat": 47.31035,
+  "lon": 10.12128,
+  "ort": "Mittelberg",
+  "genau": "ortsteil",
+  "quelle": "OSM: Baad"
+ },
+ "intermaps__obermaiselstein_niederdorf_loipe": {
+  "lat": 47.44431,
+  "lon": 10.25046,
+  "ort": "Obermaiselstein",
+  "genau": "ortsteil",
+  "quelle": "OSM: Niederdorf"
  }
 }
