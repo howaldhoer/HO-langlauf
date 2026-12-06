@@ -38,6 +38,7 @@ from .const import (
     STATUS_TEXT,
     USER_AGENT,
 )
+from .quellen import allgaeu_de as ad
 from .quellen import intermaps as im
 from .quellen import loipen_allgaeu as la
 from .quellen import loipenportal as lp
@@ -192,6 +193,7 @@ class LanglaufCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 self.laeuft = False
 
             await self._quelle_loipenportal()
+            await self._quelle_allgaeu_de()
             await self._quelle_intermaps()
 
             neu_verortet = await self._geocode_fehlende()
@@ -204,6 +206,7 @@ class LanglaufCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             await self._verlauf_store.async_save(self.verlauf)
             self._melden()
 
+        self.hass.async_create_background_task(self.async_allgaeu_strecken(), f"{DOMAIN}_allgaeu_gpx")
         await self.async_startpunkte()
 
     async def async_startpunkte(self) -> None:
@@ -633,6 +636,113 @@ class LanglaufCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             _LOGGER.warning("Loipenportal nicht abrufbar: %s", err)
             q["fehler"] = str(err)
 
+    def _utc_lokal(self, iso: str | None) -> str | None:
+        """UTC-Zeitstempel (ISO, ggf. mit 'Z') -> naive Ortszeit (ISO) wie die übrigen Meldungen."""
+        if not iso:
+            return None
+        zeit = None
+        if "|" in iso:
+            iso, zeit = iso.split("|", 1)
+        try:
+            dt = dt_util.parse_datetime(iso.replace("Z", "+00:00"))
+        except ValueError:
+            return None
+        if dt is None:
+            return None
+        lokal = dt_util.as_local(dt).replace(tzinfo=None)
+        if zeit:
+            try:
+                h, m, *_ = (int(x) for x in zeit.split(":"))
+                lokal = lokal.replace(hour=h, minute=m, second=0)
+            except ValueError:
+                pass
+        return lokal.isoformat()
+
+    async def _quelle_allgaeu_de(self) -> None:
+        """Loipenbericht allgaeu.de: Schlüssel frisch aus der Seite, dann dieselbe Anfrage wie das Widget."""
+        q = self.daten["quellen"].setdefault("allgaeu_de", {})
+        q["letzter_versuch"] = dt_util.utcnow().isoformat()
+        schluessel = None
+        try:
+            seite = (await self._hole(ad.SEITE)).decode("utf-8", errors="replace")
+            konfig = ad.parse_konfig(seite)
+            if not konfig:
+                raise ValueError("Widget-Konfiguration auf der Seite nicht gefunden (Seite umgebaut?)")
+            api, schluessel = konfig
+            roh: list[dict] = []
+            skip, gesamt = 0, None
+            while gesamt is None or skip < gesamt:
+                async with self._session.get(
+                    api + "poi",
+                    params=ad.abfrage_parameter(schluessel, skip),
+                    headers={**ad.HEADER, "User-Agent": USER_AGENT},
+                    timeout=aiohttp.ClientTimeout(total=40),
+                ) as antwort:
+                    if antwort.status != 200:
+                        raise ValueError(f"Schnittstelle antwortet mit HTTP {antwort.status}")
+                    teil = await antwort.json(content_type=None)
+                daten = teil.get("data", []) if isinstance(teil, dict) else teil
+                gesamt = int(teil.get("total", len(daten))) if isinstance(teil, dict) else len(daten)
+                roh.extend(daten)
+                if not daten:
+                    break
+                skip += len(daten)
+                if skip > 1000:
+                    break
+                await asyncio.sleep(1)
+            loipen = ad.parse_pois(roh)
+            if not loipen:
+                raise ValueError("keine Loipen in der Antwort")
+            for l in loipen:
+                l["aktualisiert"] = self._utc_lokal(l.pop("aktualisiert_utc"))
+                l["gespurt_am"] = self._utc_lokal(l.pop("gespurt_am_utc"))
+            self.daten.setdefault("quell_daten", {})["allgaeu_de"] = {
+                "abgerufen_am": dt_util.utcnow().isoformat(),
+                "loipen": loipen,
+            }
+            q.update({"letzter_erfolg": dt_util.utcnow().isoformat(), "fehler": None, "anzahl": len(loipen)})
+        except Exception as err:  # noqa: BLE001
+            text = ad.ohne_schluessel(f"{type(err).__name__}: {err}", schluessel)
+            _LOGGER.warning("allgaeu.de nicht abrufbar: %s", text)
+            q["fehler"] = text
+
+    async def async_allgaeu_strecken(self) -> None:
+        """GPX-Strecken von allgaeu.de laden (nur eberl-online, je Strecke höchstens alle 30 Tage)."""
+        if getattr(self, "_gpx_laeuft", False):
+            return
+        self._gpx_laeuft = True
+        try:
+            liste = self.daten.get("quell_daten", {}).get("allgaeu_de", {}).get("loipen", [])
+            ablage = self.geometrie.setdefault("allgaeu", {})
+            neu = 0
+            for l in liste:
+                if not l.get("gpx_ladbar"):
+                    continue
+                alt = ablage.get(l["id"])
+                if alt and alt.get("url") == l["gpx"] and alt.get("stand") and (
+                    dt_util.utcnow() - dt_util.parse_datetime(alt["stand"])
+                ).days < 30:
+                    continue
+                try:
+                    punkte = ad.parse_gpx(await self._hole(l["gpx"]))
+                except Exception as err:  # noqa: BLE001
+                    _LOGGER.debug("GPX %s: %s", l["name"], err)
+                    punkte = []
+                ablage[l["id"]] = {
+                    "url": l["gpx"],
+                    "stand": dt_util.utcnow().isoformat(),
+                    "c": geo.vereinfache(punkte) if len(punkte) > 2 else [],
+                }
+                neu += 1
+                if neu % 20 == 0:
+                    await self._geo_store.async_save(self.geometrie)
+                await asyncio.sleep(1)
+            if neu:
+                await self._geo_store.async_save(self.geometrie)
+                self._melden()
+        finally:
+            self._gpx_laeuft = False
+
     async def _quelle_intermaps(self) -> None:
         q = self.daten["quellen"].setdefault("intermaps", {})
         q["letzter_versuch"] = dt_util.utcnow().isoformat()
@@ -848,6 +958,112 @@ class LanglaufCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                     )
                 )
 
+        # allgaeu.de (Schneebericht, Status je Loipe, teils mit GPX-Strecke)
+        agd = quell.get("allgaeu_de", {})
+        agd_geo = self.geometrie.get("allgaeu", {})
+        self._allgaeu_ziel = {}
+        if agd.get("loipen"):
+            gebiete_pos = {
+                k: (g["lat"], g["lon"]) for k, g in self.daten["gebiete"].items() if g.get("lat") is not None
+            }
+
+            def kandidaten(q: dict) -> list[str]:
+                if q.get("lat") is not None:
+                    nah = sorted(
+                        (geo.entfernung_km(q["lat"], q["lon"], p[0], p[1]), k) for k, p in gebiete_pos.items()
+                    )
+                    return [k for d, k in nah[:3] if d <= 12]
+                if q.get("ort"):
+                    ort = q["ort"].split("/")[0].strip()
+                    if ort in zf.ZENTRUM_GEBIET:
+                        return zf.ZENTRUM_GEBIET[ort]
+                    return [k for k, g in self.daten["gebiete"].items() if geo.normiere(g["name"]) == geo.normiere(ort)]
+                return []
+
+            agd_liste = []
+            for q in agd["loipen"]:
+                strecke = (agd_geo.get(q["id"]) or {}).get("c") or None
+                if q.get("lat") is None and strecke:
+                    q = {**q, "lat": strecke[0][0], "lon": strecke[0][1]}
+                agd_liste.append((q, strecke))
+            q_liste = [
+                {"key": q["id"], "name": q["name"], "km": q.get("laenge_km"), "gebiete": kandidaten(q),
+                 "punkte": strecke or ([[q["lat"], q["lon"]]] if q.get("lat") is not None else None)}
+                for q, strecke in agd_liste
+            ]
+            ziel_km = [{**l, "km": max(l.get("skating_km") or 0, l.get("klassisch_km") or 0) or None} for l in alle + neue]
+            zuo = zf.zuordnen(q_liste, ziel_km, self.zuordnung_korrekturen, "allgaeu_de")
+            hat = {l["id"]: l for l in alle + neue}
+            gruppen: dict[str, list] = {}
+            for (q, strecke), ql in zip(agd_liste, q_liste):
+                gruppen.setdefault(zuo.get(q["id"]) or f"_neu_{q['id']}", []).append((q, strecke, ql["gebiete"]))
+
+            def neue_agd_loipe(q: dict, strecke, gkey: str) -> str:
+                lid = f"allgaeu__{q['id']}"
+                g = self.daten["gebiete"].get(gkey, {})
+                ort = (q.get("ort") or g.get("name") or "").split("/")[0].strip()
+                if ort.startswith("Immenstadt"):
+                    ort = "Immenstadt"
+                unbekannt = q.get("skating") is None and q.get("klassisch") is None
+                neue.append(
+                    {
+                        "id": lid, "gebiet": gkey, "herkunft": "allgaeu_de",
+                        "name": q["name"], "kurzname": q["name"], "ort": ort,
+                        "titel": q["name"] if geo.normiere(ort) in geo.normiere(q["name"]) else f"{ort} · {q['name']}",
+                        "beschreibung": q.get("hinweis"), "startpunkt": None,
+                        "skating_km": q.get("laenge_km") if (q.get("skating") or unbekannt) else None,
+                        "klassisch_km": q.get("laenge_km") if (q.get("klassisch") or unbekannt) else None,
+                        "hat_skating": bool(q.get("skating")), "hat_klassisch": bool(q.get("klassisch")),
+                        "technik_unbekannt": unbekannt,
+                        "schwierigkeit": q.get("schwierigkeit"), "max_hoehendiff_m": q.get("hoehendiff_m"),
+                        "lat": strecke[0][0] if strecke else q.get("lat") if q.get("lat") is not None else g.get("lat"),
+                        "lon": strecke[0][1] if strecke else q.get("lon") if q.get("lat") is not None else g.get("lon"),
+                        "genau": "strecke" if strecke else "startpunkt" if q.get("lat") is not None else "ortsmitte",
+                        "verortung_quelle": "Strecke von allgaeu.de (GPX)" if strecke else "Koordinate von allgaeu.de" if q.get("lat") is not None else None,
+                        "osm_abschnitte": 0,
+                        "links": [{"text": "allgaeu.de", "url": ad.DETAIL_URL.format(slug=q.get("slug") or "")}]
+                        + ([{"text": "Website des Orts", "url": q["website"]}] if q.get("website") else [])
+                        + ([{"text": "Strecke (Outdooractive)", "url": q["gpx"]}] if q.get("gpx") and not q.get("gpx_ladbar") else []),
+                    }
+                )
+                meldungen[lid] = []
+                return lid
+
+            zubringer = ("verbindung", "zubringer", "loipenanschluss", "einstieg")
+            for ziel, teile in gruppen.items():
+                einzel = [zf.meldung_allgaeu_de(q, agd.get("abgerufen_am")) for q, _s, _g in teile]
+                if ziel.startswith("_neu_"):
+                    q, strecke, gebiete = teile[0]
+                    if not gebiete or q["name"].lower().startswith(zubringer):
+                        continue
+                    lid = neue_agd_loipe(q, strecke, gebiete[0])
+                    meldungen[lid].append(einzel[0])
+                    self._allgaeu_ziel[q["id"]] = lid
+                    zuordnung_info.setdefault(lid, []).append(f"allgaeu.de: {q['name']}")
+                elif len(teile) == 1:
+                    q = teile[0][0]
+                    meldungen.setdefault(ziel, []).append(einzel[0])
+                    self._allgaeu_ziel[q["id"]] = ziel
+                    zuordnung_info.setdefault(ziel, []).append(f"allgaeu.de: {q['name']}")
+                    l = hat.get(ziel)
+                    if l is not None:
+                        l.setdefault("links", []).append(
+                            {"text": "allgaeu.de", "url": ad.DETAIL_URL.format(slug=q.get("slug") or "")}
+                        )
+                else:
+                    gkey = (hat.get(ziel) or {}).get("gebiet")
+                    for (q, strecke, gebiete), m in zip(teile, einzel):
+                        if q["name"].lower().startswith(zubringer) or not gkey:
+                            continue
+                        lid = neue_agd_loipe(q, strecke, gkey)
+                        meldungen[lid].append(m)
+                        self._allgaeu_ziel[q["id"]] = lid
+                        zuordnung_info.setdefault(lid, []).append(f"allgaeu.de: {q['name']} (Teil von {ziel})")
+                    meldungen.setdefault(ziel, []).append(zf.sammelmeldung(einzel))
+                    zuordnung_info.setdefault(ziel, []).append(
+                        "allgaeu.de (Teilstrecken): " + ", ".join(q["name"] for q, _s, _g in teile)
+                    )
+
         alle.extend(neue)
         heim = (self.hass.config.latitude, self.hass.config.longitude)
         loipen_aus: dict[str, dict] = {}
@@ -970,4 +1186,15 @@ class LanglaufCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 technik = "+".join(t for t, an in (("classic", q["klassisch"]), ("skating", q["skating"])) if an)
                 wege.append({"id": f"lp{q['sid']}", "n": q["name"], "g": technik or None, "c": pkt,
                              "lp": ziel, "q": "loipenportal"})
+        agd_geo = self.geometrie.get("allgaeu", {})
+        if agd_geo:
+            ziele = getattr(self, "_allgaeu_ziel", {})
+            namen = {q["id"]: q for q in self.daten.get("quell_daten", {}).get("allgaeu_de", {}).get("loipen", [])}
+            for pid, eintrag in agd_geo.items():
+                q = namen.get(pid)
+                if not q or not eintrag.get("c"):
+                    continue
+                technik = "+".join(t for t, an in (("classic", q.get("klassisch")), ("skating", q.get("skating"))) if an)
+                wege.append({"id": f"ad{pid}", "n": q["name"], "g": technik or None, "c": eintrag["c"],
+                             "lp": ziele.get(pid), "q": "allgaeu_de"})
         return wege

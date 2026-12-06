@@ -25,6 +25,7 @@ QUELLEN = {
     "eigene": {"name": "Eigene Erfahrung", "strafe_h": -12, "faktor": 1.0},
     "loipenportal": {"name": "Loipenportal (SIS, Betreiber)", "strafe_h": 0, "faktor": 1.0},
     "loipen_allgaeu": {"name": "loipen-allgaeu.de", "strafe_h": 6, "faktor": 0.85},
+    "allgaeu_de": {"name": "allgaeu.de (Schneebericht)", "strafe_h": 6, "faktor": 0.85},
     "intermaps": {"name": "Hörnerdörfer (Intermaps)", "strafe_h": 12, "faktor": 0.7},
 }
 WIDERSPRUCH_H = 24
@@ -297,5 +298,21 @@ def meldung_intermaps(q: dict, seitenstand: str | None, abgerufen_am: str | None
         "gemeldet_am": seitenstand,
         "abgerufen_am": abgerufen_am,
         "text": None,
+        "quell_name": q["name"],
+    }
+
+
+def meldung_allgaeu_de(q: dict, abgerufen_am: str | None) -> dict:
+    """allgaeu.de: Status je Loipe; Zeitpunkt = letzte Änderung des Eintrags (Ortszeit)."""
+    wert = {"offen": "gespurt", "geschlossen": "nicht"}.get(q["status"])
+    return {
+        "quelle": "allgaeu_de",
+        "ebene": "loipe",
+        "skating": wert if q.get("skating") else None,
+        "klassisch": wert if q.get("klassisch") else None,
+        "gemeldet_am": q.get("aktualisiert"),
+        "abgerufen_am": abgerufen_am,
+        "zuletzt_gespurt": q.get("gespurt_am"),
+        "text": q.get("hinweis"),
         "quell_name": q["name"],
     }

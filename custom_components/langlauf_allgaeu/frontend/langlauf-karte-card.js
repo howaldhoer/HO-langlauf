@@ -65,8 +65,10 @@ const HERKUNFT = {
   loipen_allgaeu: "Stammdaten: loipen-allgaeu.de",
   loipenportal: "Nur im Loipenportal geführt (offizieller Verlauf)",
   intermaps: "Nur im Hörnerdörfer-Bericht geführt (Lage ungefähr)",
+  allgaeu_de: "Nur im Schneebericht von allgaeu.de geführt",
   eigene: "Eigene Loipe",
 };
+const QUELLE_LINIE = { loipenportal: "Loipenportal", allgaeu_de: "allgaeu.de" };
 const gespurtSymbol = (v, frische) =>
   frische === "veraltet" || frische === "keine" ? "❔" : v === true ? "✅" : v === false ? "❌" : "❔";
 
@@ -265,7 +267,7 @@ class LanglaufKarteCard extends HTMLElement {
     const ungefaehr = (d.loipen || []).filter((l) => l.genau === "ortsmitte").length;
     if (ungefaehr) teile.push(`${ungefaehr} Startpunkte noch ungefähr`);
     if (q.fehler) teile.push(`⚠️ ${q.fehler}`);
-    for (const [k, name] of [["loipenportal", "Loipenportal"], ["intermaps", "Hörnerdörfer"]]) {
+    for (const [k, name] of [["loipenportal", "Loipenportal"], ["allgaeu_de", "allgaeu.de"], ["intermaps", "Hörnerdörfer"]]) {
       if (d.quellen?.[k]?.fehler) teile.push(`⚠️ ${name}: nicht erreichbar`);
     }
     if (!this._geometrie?.wege?.length) teile.push("Streckenverläufe werden geladen …");
@@ -404,10 +406,10 @@ class LanglaufKarteCard extends HTMLElement {
       });
       const technik = w.g ? w.g.replace("classic", "klassisch").replace("+", " + ") : "Technik unbekannt";
       const titel = loipe ? loipe.titel : w.n || "Loipenabschnitt";
-      if (w.q === "loipenportal") linie.setStyle({ weight: 5, opacity: frisch ? 0.95 : 0.75 });
+      if (w.q === "loipenportal" || w.q === "allgaeu_de") linie.setStyle({ weight: 5, opacity: frisch ? 0.95 : 0.75 });
       linie.bindTooltip(
         `<b>${esc(titel)}</b><br>${esc(technik)}${w.l ? " · beleuchtet" : ""}${loipe ? ` · ${esc(loipe.status_text)}` : g ? ` · Gebiet ${esc(g.name)}` : ""}${
-          loipe && w.n && w.n !== loipe.kurzname ? `<br><span style="opacity:.7">${w.q === "loipenportal" ? "Loipenportal" : "OSM"}: ${esc(w.n)}</span>` : w.q === "loipenportal" ? `<br><span style="opacity:.7">offizieller Verlauf (Loipenportal)</span>` : ""
+          loipe && w.n && w.n !== loipe.kurzname ? `<br><span style="opacity:.7">${QUELLE_LINIE[w.q] || "OSM"}: ${esc(w.n)}</span>` : QUELLE_LINIE[w.q] ? `<br><span style="opacity:.7">offizieller Verlauf (${QUELLE_LINIE[w.q]})</span>` : ""
         }`,
         { sticky: true }
       );
@@ -540,10 +542,11 @@ class LanglaufKarteCard extends HTMLElement {
         <b>Startpunkt</b><span>${esc(l.startpunkt || "–")}</span>
         <b>Verortung</b><span>${GENAU_SYMBOL[l.genau] || ""} ${esc(l.genau_text)}${l.verortung_quelle ? `<div class="klein">${esc(l.verortung_quelle)}</div>` : ""}</span>
         <b>Entfernung</b><span>${l.entfernung_km != null ? `${Math.round(l.entfernung_km)} km Luftlinie` : "–"}</span>
-        <b>Strecke</b><span>${l.osm_abschnitte || l.herkunft === "loipenportal" || (l.weitere_quellen || []).some((w) => w.startsWith("Loipenportal")) ? "Verlauf auf der Karte gelb markiert" : "noch kein Verlauf zugeordnet"}</span>
+        <b>Strecke</b><span>${l.osm_abschnitte || (this._geometrie?.wege || []).some((w) => w.lp === l.id) ? "Verlauf auf der Karte gelb markiert" : "noch kein Verlauf zugeordnet"}</span>
         <b>Vertrauen</b><span>${prozent(l.vertrauen)}${l.entscheidende_quelle ? ` · entscheidend: ${esc(this._daten.quellen_namen?.[l.entscheidende_quelle] || l.entscheidende_quelle)}` : ""}</span>
         ${l.zuletzt_gespurt ? `<b>Zuletzt gespurt</b><span>${esc(datumText(l.zuletzt_gespurt).split(",")[0])} (laut Betreiber)</span>` : ""}
         <b>Herkunft</b><span>${esc(HERKUNFT[l.herkunft] || l.herkunft)}</span>
+        ${(l.links || []).length ? `<b>Links</b><span>${l.links.map((x) => `<a href="${esc(x.url)}" target="_blank" rel="noopener noreferrer">${esc(x.text)}</a>`).join(" · ")}</span>` : ""}
       </div>
       ${l.widerspruch?.length ? `<div class="warn">⚠️ Widersprüchliche Meldungen (${esc(l.widerspruch.map((q) => this._daten.quellen_namen?.[q] || q).join(", "))}) – Angaben unsicher.</div>` : ""}
       ${(l.meldungen || []).length ? `<h3 style="font-size:.95em;margin:12px 0 0">Meldungen aller Quellen</h3>

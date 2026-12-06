@@ -2,7 +2,7 @@
 
 Private Home-Assistant-Integration: Loipen, Loipenstatus und eine interaktive Karte für das Allgäu (inkl. Kempten, Ostallgäu bis Füssen) und angrenzende Gebiete in Österreich. Schwerpunkt: Skating.
 
-## Stand: Version 0.3 (Schritt 2 – mehrere Quellen)
+## Stand: Version 0.4 (Schritt 2 – mehrere Quellen inkl. allgaeu.de)
 
 - **Stammdaten und Status** aller Gebiete von [loipen-allgaeu.de](http://www.loipen-allgaeu.de/): Loipen mit Länge Klassisch/Skating, Schwierigkeit, Höhenunterschied, Startpunkt, Schneehöhe, gespurte km und Meldezeitpunkt
 - **Streckenverläufe** aus OpenStreetMap (Overpass), einmal pro Saison
@@ -16,6 +16,7 @@ Private Home-Assistant-Integration: Loipen, Loipenstatus und eine interaktive Ka
 |---|---|---|---|
 | Loipenportal (SIS, Betreiberdaten) | je Loipe, inkl. offizieller Verlauf, „zuletzt gespurt“ | je Loipe | 0 h |
 | loipen-allgaeu.de | je Loipe (Flags) | je Gebiet | 6 h |
+| allgaeu.de (Schneebericht, Widget von eberl-online) | je Loipe, teils GPX-Strecke | letzte Änderung des Eintrags | 6 h |
 | Hörnerdörfer (Intermaps) | je Loipe | nur Seitenstand | 12 h |
 | Eigene Loipen (`daten/eigene_loipen.json`) | Stammdaten | – | – |
 
@@ -58,3 +59,12 @@ Der Loipenbericht von allgaeu.de ist nur über eine Schnittstelle mit eigenem Zu
 - Kartenbibliothek: [Leaflet](https://leafletjs.com/) (BSD-2)
 
 Nur für private Nutzung.
+
+### allgaeu.de
+
+Die Nutzung ist mit den Seitenbetreibern abgestimmt (private Nutzung, Quelle wird genannt).
+Die Integration liest bei jedem Abruf die Widget-Konfiguration (Schnittstellen-Adresse und
+clientseitigen Schlüssel) frisch aus dem HTML der Schneebericht-Seite und stellt dieselbe
+Anfrage wie das Widget. Der Schlüssel steht nirgends im Code und wird in Fehlermeldungen
+unkenntlich gemacht. GPX-Strecken werden nur von download.eberl-online.net geladen
+(je Strecke höchstens alle 30 Tage, 1 s Pause); Outdooractive-Strecken werden nur verlinkt.
