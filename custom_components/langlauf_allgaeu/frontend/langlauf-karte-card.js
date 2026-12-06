@@ -100,7 +100,7 @@ function grundkarten(L) {
   const sentinel = L.tileLayer("https://tiles.maps.eox.at/wmts/1.0.0/s2cloudless-2024_3857/default/g/{z}/{y}/{x}.jpg", {
     maxZoom: 19,
     maxNativeZoom: 15,
-    attribution: '<a href="https://s2maps.eu" target="_blank">Sentinel-2 cloudless</a> by EOX IT Services GmbH (Contains modified Copernicus Sentinel data 2024)',
+    attribution: '<a href="https://s2maps.eu" target="_blank">Sentinel-2 cloudless</a> (EOX, Copernicus 2024)',
   });
   const OrthoAT = L.TileLayer.extend({
     getTileUrl(c) {
@@ -114,7 +114,7 @@ function grundkarten(L) {
     maxZoom: 19,
     minZoom: 10,
     bounds: [[46.3, 9.5], [49.1, 17.2]],
-    attribution: 'Luftbild Österreich: <a href="https://basemap.at" target="_blank">basemap.at</a>',
+    attribution: '<a href="https://basemap.at" target="_blank">basemap.at</a>',
   });
   const bayern = L.tileLayer.wms("https://geoservices.bayern.de/od/wms/dop/v1/dop20", {
     layers: "by_dop20c",
@@ -122,7 +122,7 @@ function grundkarten(L) {
     transparent: true,
     minZoom: 12,
     maxZoom: 19,
-    attribution: 'Luftbild Bayern: <a href="https://www.geodaten.bayern.de" target="_blank">Bayerische Vermessungsverwaltung</a> (CC BY 4.0)',
+    attribution: '<a href="https://www.geodaten.bayern.de" target="_blank">Bayer. Vermessungsverw.</a> (CC BY 4.0)',
   });
   const luftbild = L.layerGroup([sentinel, oesterreich, bayern]);
   return { Luftbild: luftbild, Karte: osm, "Topo-Karte": topo };
@@ -209,6 +209,7 @@ class LanglaufKarteCard extends HTMLElement {
       <style>
         :host { display:block; }
         ha-card { overflow:hidden; display:flex; flex-direction:column; height:${this._config.hoehe}; min-height:480px; }
+        .leaflet-control-attribution { font-size:9px; line-height:1.3; max-width:70%; }
         .kopf { display:flex; flex-wrap:wrap; gap:6px; align-items:center; padding:8px 10px; border-bottom:1px solid var(--divider-color); }
         .titel { font-weight:600; font-size:1.05em; margin-right:8px; }
         .stand { font-size:.8em; color:var(--secondary-text-color); margin-right:auto; }
@@ -265,8 +266,9 @@ class LanglaufKarteCard extends HTMLElement {
     this._suche = "";
     this._ortSuche = "";
     root.getElementById("suche").addEventListener("input", (e) => {
+      const text = e.target.value; // sofort lesen: nach dem Ereignis zeigt e.target auf die Karte selbst
       clearTimeout(this._sucheTimer);
-      this._sucheTimer = setTimeout(() => this._sucheGeaendert(e.target.value), 180);
+      this._sucheTimer = setTimeout(() => this._sucheGeaendert(text), 180);
     });
     this._filterZeichnen();
     try {
@@ -296,9 +298,8 @@ class LanglaufKarteCard extends HTMLElement {
       /* egal */
     }
     (this._grundkarten[basis] || this._grundkarten.Luftbild).addTo(this._karte);
-    this._karte.attributionControl.addAttribution(
-      "Status: loipen-allgaeu.de, allgaeu.de, Loipenportal, Hörnerdörfer · Strecken teils: allgaeu.de, Loipenportal, <a href=\"https://www.outdooractive.com/\" target=\"_blank\">Outdooractive</a>"
-    );
+    this._karte.attributionControl.setPrefix(false);
+    this._karte.attributionControl.addAttribution("Loipendaten: siehe Status-Seite");
     L.control.layers(this._grundkarten, { "Pisten & Loipen (OpenSnowMap)": pistenEbene(L) }, { position: "topright", collapsed: true }).addTo(this._karte);
     this._karte.on("baselayerchange", (e) => {
       try {
