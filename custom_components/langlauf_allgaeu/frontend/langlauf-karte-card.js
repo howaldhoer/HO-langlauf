@@ -42,6 +42,12 @@ const km = (v) => (v === null || v === undefined ? "–" : `${Number(v).toLocale
 const gruppe = (st) => (st === "keine_meldung" ? "unbekannt" : st);
 
 const kmL = (v) => (v === null || v === undefined ? "Länge offen" : km(v));
+function loipenLinks(l, g) {
+  const liste = [...(l.links || [])];
+  if (g?.loipen_info) liste.push({ text: "Loipenplan des Orts", url: g.loipen_info });
+  else if (g?.tourist_info) liste.push({ text: "Tourist-Info", url: g.tourist_info });
+  return liste;
+}
 function hatKl(l) {
   return !!(l.klassisch_km || l.hat_klassisch);
 }
@@ -542,11 +548,11 @@ class LanglaufKarteCard extends HTMLElement {
         <b>Startpunkt</b><span>${esc(l.startpunkt || "–")}</span>
         <b>Verortung</b><span>${GENAU_SYMBOL[l.genau] || ""} ${esc(l.genau_text)}${l.verortung_quelle ? `<div class="klein">${esc(l.verortung_quelle)}</div>` : ""}</span>
         <b>Entfernung</b><span>${l.entfernung_km != null ? `${Math.round(l.entfernung_km)} km Luftlinie` : "–"}</span>
-        <b>Strecke</b><span>${l.osm_abschnitte || (this._geometrie?.wege || []).some((w) => w.lp === l.id) ? "Verlauf auf der Karte gelb markiert" : "noch kein Verlauf zugeordnet"}</span>
+        <b>Strecke</b><span>${l.osm_abschnitte || (this._geometrie?.wege || []).some((w) => w.lp === l.id) ? `Verlauf auf der Karte gelb markiert${l.osm_ueber_lage ? " (OpenStreetMap-Loipe, über die Lage am Startpunkt zugeordnet)" : ""}` : "noch kein Verlauf zugeordnet"}</span>
         <b>Vertrauen</b><span>${prozent(l.vertrauen)}${l.entscheidende_quelle ? ` · entscheidend: ${esc(this._daten.quellen_namen?.[l.entscheidende_quelle] || l.entscheidende_quelle)}` : ""}</span>
         ${l.zuletzt_gespurt ? `<b>Zuletzt gespurt</b><span>${esc(datumText(l.zuletzt_gespurt).split(",")[0])} (laut Betreiber)</span>` : ""}
         <b>Herkunft</b><span>${esc(HERKUNFT[l.herkunft] || l.herkunft)}</span>
-        ${(l.links || []).length ? `<b>Links</b><span>${l.links.map((x) => `<a href="${esc(x.url)}" target="_blank" rel="noopener noreferrer">${esc(x.text)}</a>`).join(" · ")}</span>` : ""}
+        ${loipenLinks(l, this._daten?.gebiete?.[l.gebiet]).length ? `<b>Links</b><span>${loipenLinks(l, this._daten?.gebiete?.[l.gebiet]).map((x) => `<a href="${esc(x.url)}" target="_blank" rel="noopener noreferrer">${esc(x.text)}</a>`).join(" · ")}</span>` : ""}
       </div>
       ${l.widerspruch?.length ? `<div class="warn">⚠️ Widersprüchliche Meldungen (${esc(l.widerspruch.map((q) => this._daten.quellen_namen?.[q] || q).join(", "))}) – Angaben unsicher.</div>` : ""}
       ${(l.meldungen || []).length ? `<h3 style="font-size:.95em;margin:12px 0 0">Meldungen aller Quellen</h3>

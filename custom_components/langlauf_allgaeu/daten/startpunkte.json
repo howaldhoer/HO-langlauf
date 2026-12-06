@@ -573,5 +573,33 @@
   "ort": "Obermaiselstein",
   "genau": "ortsteil",
   "quelle": "OSM: Niederdorf"
+ },
+ "intermaps__fischen_verbindungsloipe_rubi_oberstdorf": {
+  "lat": 47.43363,
+  "lon": 10.28715,
+  "ort": "Oberstdorf",
+  "genau": "ortsteil",
+  "quelle": "OSM: Ortsteil Rubi (Beginn der Verbindungsloipe)"
+ },
+ "intermaps__fischen_verbindungsloipe_schoellang_oberstdorf": {
+  "lat": 47.45994,
+  "lon": 10.29488,
+  "ort": "Oberstdorf",
+  "genau": "ortsteil",
+  "quelle": "OSM: Ortsteil Schöllang (Beginn der Verbindungsloipe)"
+ },
+ "intermaps__bolsterlang_verbindungsloipe_sonderdorf_obermaiselstein": {
+  "lat": 47.45439,
+  "lon": 10.23209,
+  "ort": "Bolsterlang",
+  "genau": "ortsteil",
+  "quelle": "OSM: Ortsteil Sonderdorf (Beginn der Verbindungsloipe)"
+ },
+ "allgaeu__6964d318bbf21a44c2befe6d": {
+  "lat": 47.57353,
+  "lon": 10.44701,
+  "ort": "Jungholz",
+  "genau": "ortsteil",
+  "quelle": "OSM: Jungholz (Tirol)"
  }
 }

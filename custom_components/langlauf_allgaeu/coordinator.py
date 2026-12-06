@@ -527,6 +527,24 @@ class LanglaufCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 bezug.append({"id": lid, "name": la.loipen_name(loipe["name"]), "lat": lat, "lon": lon})
         wege = self.geometrie.get("wege", [])
         zuordnung = await self.hass.async_add_executor_job(geo.loipen_abgleichen, bezug, wege)
+        # zweite Stufe (streng): freie Loipenstücke direkt am genauen Startpunkt
+        lage_bezug = []
+        for gkey, gebiet in self.daten["gebiete"].items():
+            for loipe in self.daten["loipen"].get(gkey, []):
+                lid = self.loipen_id(gkey, loipe)
+                k = self.korrekturen.get(lid, {})
+                sp = self.daten["startpunkte"].get(lid) or {}
+                quelle = k if k.get("lat") is not None else sp
+                lage_bezug.append({
+                    "id": lid, "gebiet": gkey, "lat": quelle.get("lat"), "lon": quelle.get("lon"),
+                    "genau": "recherchiert" if quelle is k else sp.get("genau", "startpunkt") if sp.get("lat") is not None else None,
+                    "km": max(loipe.get("skating_km") or 0, loipe.get("klassisch_km") or 0) or None,
+                    "hat_verlauf": lid in zuordnung,
+                })
+        lage = await self.hass.async_add_executor_job(geo.lage_zuordnen, lage_bezug, wege)
+        for lid, idx in lage.items():
+            zuordnung[lid] = idx
+        self.lage_zugeordnet = set(lage)
         vok = geo.umlaut_vokabular(
             [w.get("n") for w in wege]
             + [sp.get("treffer") for sp in self.daten["startpunkte"].values()]
@@ -565,6 +583,7 @@ class LanglaufCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                     "name": name,
                     "titel": titel,
                     "wege": len(zuordnung.get(lid, [])),
+                    "lage": lid in self.lage_zugeordnet,
                     "quelle": k.get("quelle") or sp.get("treffer"),
                 }
         self.verortung = verortung
@@ -792,6 +811,7 @@ class LanglaufCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                         "genau": v.get("genau", "ortsmitte"),
                         "verortung_quelle": v.get("quelle"),
                         "osm_abschnitte": v.get("wege", 0),
+                        "osm_ueber_lage": v.get("lage", False),
                     }
                 )
         for lid, e in self.eigene_loipen.items():
@@ -1108,6 +1128,15 @@ class LanglaufCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                         zuordnung_info.setdefault(lid, []).append(f"allgaeu.de: {namen}")
 
         alle.extend(neue)
+        # recherchierte Startpunkte gelten auch für Loipen, die nur in anderen Quellen stehen
+        for l in alle:
+            k = self.korrekturen.get(l["id"])
+            if k and k.get("lat") is not None and l["herkunft"] != "loipen_allgaeu":
+                if l.get("genau") in ("ortsmitte", "ortsteil", None) or k.get("vorrang"):
+                    l.update(lat=k["lat"], lon=k["lon"], genau=k.get("genau", "recherchiert"),
+                             verortung_quelle=k.get("quelle"))
+                    if k.get("ort"):
+                        l["ort"] = k["ort"]
         heim = (self.hass.config.latitude, self.hass.config.longitude)
         loipen_aus: dict[str, dict] = {}
         for l in alle:

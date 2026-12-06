@@ -54,16 +54,40 @@ def overpass_abfrage(bbox: tuple[float, float, float, float]) -> str:
         f'[out:json][timeout:240];'
         f'(way["piste:type"="nordic"]({s},{w},{n},{e}););'
         f'out geom qt;'
+        # Loipen-Routen (Relationen mit piste:type=nordic): Name + Mitgliedswege,
+        # auch wenn die Wege selbst nicht als Loipe markiert sind
+        f'rel["piste:type"="nordic"]({s},{w},{n},{e})->.r;'
+        f'.r out body qt;'
+        f'way(r.r)["piste:type"!="nordic"];'
+        f'out geom qt;'
     )
 
 
 def wege_aus_overpass(daten: dict) -> list[dict]:
     """Overpass-Antwort in kompakte Loipenabschnitte umwandeln."""
     wege = []
+    # Way-ID -> Loipen-Routen (Relationen), zu denen der Weg gehört
+    routen: dict[int, list[dict]] = {}
     for el in daten.get("elements", []):
-        if el.get("type") != "way" or "geometry" not in el:
+        if el.get("type") != "relation":
             continue
-        tags = el.get("tags", {})
+        rt = el.get("tags", {})
+        if rt.get("piste:grooming") in ("backcountry", "scooter"):
+            continue
+        for m in el.get("members", []):
+            if m.get("type") == "way":
+                routen.setdefault(m["ref"], []).append(rt)
+    gesehen = set()
+    for el in daten.get("elements", []):
+        if el.get("type") != "way" or "geometry" not in el or el["id"] in gesehen:
+            continue
+        gesehen.add(el["id"])
+        tags = dict(el.get("tags", {}))
+        rels = routen.get(el["id"], [])
+        if tags.get("piste:type") != "nordic":
+            if not rels:
+                continue  # nur Wege, die ausdrücklich Loipe sind oder zu einer Loipen-Route gehören
+            tags = {**{k: v for k, v in rels[0].items() if k.startswith("piste:")}, "lit": tags.get("lit")}
         if tags.get("piste:grooming") in ("backcountry", "scooter"):
             continue  # keine gespurten Langlaufloipen
         punkte = [[round(p["lat"], 5), round(p["lon"], 5)] for p in el["geometry"]]
@@ -72,7 +96,9 @@ def wege_aus_overpass(daten: dict) -> list[dict]:
         wege.append(
             {
                 "id": el["id"],
-                "n": tags.get("piste:name") or tags.get("name"),
+                "n": tags.get("piste:name") or (tags.get("name") if tags.get("piste:type") == "nordic" and el.get("tags", {}).get("piste:type") == "nordic" else None)
+                or next((r.get("piste:name") or r.get("name") for r in rels if r.get("piste:name") or r.get("name")), None),
+                "rn": [r.get("piste:name") or r.get("name") for r in rels if r.get("piste:name") or r.get("name")] or None,
                 "g": grooming or None,  # classic, skating, classic+skating
                 "d": tags.get("piste:difficulty"),
                 "l": tags.get("piste:lit") == "yes" or tags.get("lit") == "yes",
@@ -155,6 +181,7 @@ def loipen_abgleichen(loipen: list[dict], wege: list[dict], max_km: float = 12.0
     ergebnis: dict[str, list[int]] = {}
     for i, weg in enumerate(wege):
         weg.pop("lp", None)
+        weg.pop("lz", None)
         if not weg.get("n"):
             continue
         mitte = weg["c"][len(weg["c"]) // 2]
@@ -164,7 +191,7 @@ def loipen_abgleichen(loipen: list[dict], wege: list[dict], max_km: float = 12.0
                 continue
             if entfernung_km(mitte[0], mitte[1], lp["lat"], lp["lon"]) > max_km:
                 continue
-            s = namens_aehnlichkeit(lp["name"], weg["n"])
+            s = max(namens_aehnlichkeit(lp["name"], n) for n in [weg["n"], *(weg.get("rn") or [])])
             if s > best_s:
                 bestes, best_s = lp["id"], s
         if bestes:
@@ -237,3 +264,91 @@ def schoener_name(name: str, vok: dict[str, str]) -> str:
         return treffer[0].upper() + treffer[1:] if wort[0].isupper() else treffer[0].lower() + treffer[1:]
 
     return _re.sub(r"[A-Za-zÄÖÜäöüß]+", ersetze, name)
+
+
+# ------------------------------------------------- Zuordnung über die Lage (streng)
+def _laenge_km(punkte) -> float:
+    return sum(entfernung_km(a[0], a[1], b[0], b[1]) for a, b in zip(punkte, punkte[1:]))
+
+
+def netze_bilden(wege: list[dict], indizes: list[int], toleranz_km: float = 0.03) -> list[list[int]]:
+    """Zusammenhängende Loipenstücke: Wege, deren Punkte sich (fast) berühren."""
+    zelle = 0.0005  # ca. 40-55 m
+    raster: dict[tuple[int, int], set[int]] = {}
+    for i in indizes:
+        for p in wege[i]["c"]:
+            raster.setdefault((int(p[0] / zelle), int(p[1] / zelle)), set()).add(i)
+    eltern = {i: i for i in indizes}
+
+    def finde(i):
+        while eltern[i] != i:
+            eltern[i] = eltern[eltern[i]]
+            i = eltern[i]
+        return i
+
+    for i in indizes:
+        for p in (wege[i]["c"][0], wege[i]["c"][-1]):
+            gx, gy = int(p[0] / zelle), int(p[1] / zelle)
+            for dx in (-1, 0, 1):
+                for dy in (-1, 0, 1):
+                    for j in raster.get((gx + dx, gy + dy), ()):
+                        if j == i or finde(j) == finde(i):
+                            continue
+                        if any(entfernung_km(p[0], p[1], q[0], q[1]) <= toleranz_km for q in wege[j]["c"]):
+                            eltern[finde(i)] = finde(j)
+    gruppen: dict[int, list[int]] = {}
+    for i in indizes:
+        gruppen.setdefault(finde(i), []).append(i)
+    return list(gruppen.values())
+
+
+def lage_zuordnen(
+    loipen: list[dict], wege: list[dict], max_abstand_km: float = 0.3
+) -> dict[str, list[int]]:
+    """Noch freie Loipenstücke Loipen ohne Verlauf zuordnen – nur wenn eindeutig.
+
+    loipen: [{"id", "lat", "lon", "km", "hat_verlauf", "genau"}]; nur Loipen mit
+    genauem Startpunkt kommen in Frage. Ein Stück wird zugeordnet, wenn
+    - es höchstens max_abstand_km vom Startpunkt entfernt beginnt/vorbeiführt,
+    - genau eine Loipe (mit oder ohne Verlauf) dort startet,
+    - diese Loipe nur dieses eine Stück in Reichweite hat und
+    - die Länge passt (0,6- bis 1,7-fach der gemeldeten Länge, falls bekannt).
+    """
+    frei = [i for i, w in enumerate(wege) if not w.get("lp")]
+    # Gebiete mit Loipen ohne bekannten Start: dort könnte jedes Stück auch zu diesen gehören
+    unsicher = {l.get("gebiet") for l in loipen if l.get("lat") is None}
+    netze = netze_bilden(wege, frei)
+    kandidaten: dict[str, list[int]] = {}
+    nahe_loipen: dict[int, set[str]] = {}
+    for n_idx, netz in enumerate(netze):
+        punkte = [p for i in netz for p in wege[i]["c"]]
+        box = (min(p[0] for p in punkte) - 0.004, max(p[0] for p in punkte) + 0.004,
+               min(p[1] for p in punkte) - 0.006, max(p[1] for p in punkte) + 0.006)
+        for l in loipen:
+            if l.get("lat") is None or not (box[0] <= l["lat"] <= box[1] and box[2] <= l["lon"] <= box[3]):
+                continue
+            d = min(entfernung_km(l["lat"], l["lon"], p[0], p[1]) for p in punkte)
+            if d <= max_abstand_km:
+                nahe_loipen.setdefault(n_idx, set()).add(l["id"])
+                if not l.get("hat_verlauf") and l.get("genau") in ("startpunkt", "recherchiert"):
+                    kandidaten.setdefault(l["id"], []).append(n_idx)
+    ergebnis: dict[str, list[int]] = {}
+    km_von = {l["id"]: l.get("km") for l in loipen}
+    gebiet_von = {l["id"]: l.get("gebiet") for l in loipen}
+    for lid, liste in kandidaten.items():
+        if gebiet_von.get(lid) in unsicher:
+            continue
+        if len(liste) != 1 or len(nahe_loipen.get(liste[0], ())) != 1:
+            continue  # mehrdeutig: lieber kein Verlauf als ein falscher
+        netz = netze[liste[0]]
+        laenge = sum(_laenge_km(wege[i]["c"]) for i in netz)
+        km = km_von.get(lid)
+        if km and not (0.6 * km <= laenge <= 1.7 * km):
+            continue
+        if not km and laenge > 15:
+            continue
+        for i in netz:
+            wege[i]["lp"] = lid
+            wege[i]["lz"] = "lage"
+        ergebnis[lid] = netz
+    return ergebnis
