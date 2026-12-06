@@ -494,16 +494,19 @@ class LanglaufKarteCard extends HTMLElement {
   // ------------------------------------------------------------ eigene Spur
   _infoBlock(l) {
     const q = l.info_quelle;
-    const text = q?.beschreibung || l.beschreibung;
+    const namen = [l.titel, l.name, l.kurzname, q?.tour].map((x) => suchText(x).trim());
+    const sinnvoll = (t) => t && !namen.includes(suchText(t).trim()) && (t.length >= 30 || /[.!]/.test(t));
+    const texte = [sinnvoll(q?.beschreibung) ? q.beschreibung : null, sinnvoll(l.beschreibung) ? l.beschreibung : null].filter(Boolean);
+    const text = texte.length ? [...new Set(texte)].join("\n\n") : null;
     return `<div class="info" style="margin:10px 0">
       <h3 style="font-size:.95em;margin:0 0 4px">Über die Loipe</h3>
       <div id="notizanzeige">${l.eigene_notiz
         ? `<div style="white-space:pre-wrap;padding:6px 8px;border-left:3px solid var(--primary-color);background:var(--secondary-background-color);border-radius:0 6px 6px 0">${esc(l.eigene_notiz)}</div>
            <div class="klein" style="margin-top:2px">Eigene Infos · <a href="#" id="notizbearbeiten">bearbeiten</a></div>`
         : `<a href="#" id="notizbearbeiten" class="klein">✏️ Eigene Infos hinzufügen (Parken, Einkehr, Tipps …)</a>`}</div>
-      ${text ? `<div style="margin-top:6px">${esc(text)}</div>` : ""}
+      ${text ? `<div style="margin-top:6px;white-space:pre-wrap">${esc(text)}</div>` : ""}
       ${q?.anfahrt || q?.parken ? `<div class="raster" style="margin-top:4px">${q.anfahrt ? `<b>Anfahrt</b><span>${esc(q.anfahrt)}</span>` : ""}${q.parken ? `<b>Parken</b><span>${esc(q.parken)}</span>` : ""}</div>` : ""}
-      ${q ? `<div class="klein">Text: <a href="${esc(q.url)}" target="_blank" rel="noopener noreferrer">allgaeu.de${q.tour ? ` – ${esc(q.tour)}` : ""}</a></div>` : text ? `<div class="klein">Text: loipen-allgaeu.de</div>` : ""}
+      ${text || q?.anfahrt || q?.parken ? `<div class="klein">Quelle: ${[sinnvoll(q?.beschreibung) || q?.anfahrt || q?.parken ? `<a href="${esc(q.url)}" target="_blank" rel="noopener noreferrer">allgaeu.de${q.tour ? ` – ${esc(q.tour)}` : ""}</a>` : null, sinnvoll(l.beschreibung) ? "loipen-allgaeu.de" : null].filter(Boolean).join(", ")}</div>` : ""}
       ${!text && !l.eigene_notiz ? `<div class="klein" style="margin-top:4px">Keine Beschreibung in den Quellen gefunden.</div>` : ""}
     </div>`;
   }
