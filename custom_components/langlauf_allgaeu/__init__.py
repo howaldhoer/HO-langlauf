@@ -18,7 +18,7 @@ from homeassistant.helpers.event import async_track_time_change
 from homeassistant.helpers.typing import ConfigType
 from homeassistant.util import dt as dt_util
 
-from .api import LanglaufDatenView, LanglaufGeometrieView, LanglaufSpurView
+from .api import LanglaufDatenView, LanglaufGeometrieView, LanglaufSpurView, LanglaufTagebuchView
 from .const import DOMAIN, STATUS_MINUTE, STATUS_STUNDEN, VERSION
 from .coordinator import LanglaufCoordinator
 
@@ -42,6 +42,7 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
     hass.http.register_view(LanglaufDatenView())
     hass.http.register_view(LanglaufGeometrieView())
     hass.http.register_view(LanglaufSpurView())
+    hass.http.register_view(LanglaufTagebuchView())
 
     def _coordinator() -> LanglaufCoordinator:
         eintraege = hass.config_entries.async_loaded_entries(DOMAIN)

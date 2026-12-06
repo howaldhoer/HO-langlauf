@@ -260,6 +260,7 @@ class LanglaufKarteCard extends HTMLElement {
           <span class="titel">⛷️ Langlauf Allgäu</span>
           <span class="stand" id="stand">lädt …</span>
           <button class="knopf" id="klappe" title="Suche und Filter ein-/ausblenden">🔍 Suche & Filter ▾</button>
+          <button class="knopf" id="tagebuchknopf" title="Langlauf-Tagebuch und Statistik">📒 Tagebuch</button>
           <button class="knopf" id="aktualisieren" title="Loipenstatus jetzt abrufen">⟳ Abrufen</button>
         </div>
         <div id="bedien">
@@ -275,6 +276,7 @@ class LanglaufKarteCard extends HTMLElement {
       </ha-card>`;
     this._root = root;
     root.getElementById("aktualisieren").addEventListener("click", () => this._abrufen());
+    root.getElementById("tagebuchknopf").addEventListener("click", () => this._zeigeTagebuch());
     this._suche = "";
     this._ortSuche = "";
     const schmal = () => (this.getBoundingClientRect().width || window.innerWidth) < 800;
@@ -489,6 +491,137 @@ class LanglaufKarteCard extends HTMLElement {
     const naechste = liste[(i + 1) % liste.length];
     this._vorschlagModus = true;
     this._zeigeLoipe(naechste.id, true);
+  }
+
+  // ------------------------------------------------------------ Tagebuch
+  async _zeigeTagebuch(saison) {
+    this._ansicht = { art: "tagebuch" };
+    this._hervorheben(null);
+    const el = this._root.getElementById("seite");
+    el.innerHTML = `<div class="leer">Lade Tagebuch …</div>`;
+    let tb;
+    try {
+      tb = await this._hass.callApi("GET", "langlauf_allgaeu/tagebuch");
+    } catch (e) {
+      el.innerHTML = `<div class="fehler">${esc(e?.body?.message || e.message || e)}</div>`;
+      return;
+    }
+    this._tb = tb;
+    const saisons = Object.keys(tb.statistik).sort().reverse();
+    const s = saison && tb.statistik[saison] ? saison : saisons[0];
+    const st = s ? tb.statistik[s] : {};
+    const std = (m) => `${Math.floor(m / 60)}:${String(m % 60).padStart(2, "0")} h`;
+    const kmT = (v) => (v == null ? "–" : `${Number(v).toLocaleString("de-DE", { maximumFractionDigits: 1 })} km`);
+    const datum = (d) => (d ? d.slice(0, 10).split("-").reverse().join(".") : "ohne Datum");
+    const SICHER = { "eigene Spur": "📍", sicher: "✅", vermutlich: "❔", "von Hand": "✋", unbekannt: "·" };
+    const eintraege = tb.eintraege.filter((e) => !s || (e.saison || "ohne Datum") === s);
+    const loipenOpt = Object.values(this._loipen).sort((a, b) => a.titel.localeCompare(b.titel, "de"));
+    el.innerHTML = `<div class="detail">
+      <h2><a href="#" id="zurueck" style="text-decoration:none">◀</a> 📒 Langlauf-Tagebuch</h2>
+      ${saisons.length ? `<div>Saison <select id="saison">${saisons.map((x) => `<option ${x === s ? "selected" : ""}>${esc(x)}</option>`).join("")}</select></div>` : ""}
+      <div style="display:flex;gap:8px;flex-wrap:wrap;margin:8px 0">${Object.entries(st).map(([p, z]) => `
+        <div style="flex:1;min-width:140px;padding:8px;border-radius:8px;background:var(--secondary-background-color)">
+          <b>${esc(p)}</b>
+          <div style="font-size:1.4em;font-weight:600">${kmT(z.km)}</div>
+          <div class="klein">${z.anzahl} Einheiten · ${std(z.minuten)} · ${z.hm} Hm<br>${z.verschiedene_loipen} verschiedene Loipen${z.top?.length ? `<br>Am häufigsten: ${esc(this._loipen[z.top[0][0]]?.titel || z.top[0][0])} (${z.top[0][1]}×)` : ""}</div>
+        </div>`).join("") || `<div class="klein">Noch keine Einträge. Lade unten eure GPX-Aufzeichnungen hoch.</div>`}</div>
+      <div style="padding:8px;border:1px solid var(--divider-color);border-radius:8px">
+        <b>➕ Aktivität eintragen</b>
+        <div class="klein">GPX aus Garmin Connect oder der Suunto-App; mehrere Dateien auf einmal gehen auch. Ändert keine Loipe – zählt nur fürs Tagebuch.</div>
+        <div style="margin:6px 0">Wer war laufen? ${(this._config.laeufer || []).map((n) => `<label style="margin-left:8px"><input type="checkbox" class="tbl" value="${esc(n)}"> ${esc(n)}</label>`).join("")}</div>
+        <button id="tbwahl">📤 GPX-Datei(en) wählen</button>
+        <input type="file" id="tbdatei" multiple accept=".gpx,application/gpx+xml,application/xml,text/xml" style="display:none">
+        <div id="tbvorschau"></div>
+      </div>
+      <h3 style="font-size:.95em;margin:12px 0 4px">Einträge${s ? ` ${esc(s)}` : ""} (${eintraege.length})</h3>
+      <table>${eintraege.map((e) => `<tr class="klick" data-eintrag="${esc(e.id)}">
+          <td>${datum(e.datum)}<div class="klein">${esc((e.laeufer || []).join(" & ") || "ohne Namen")}</div></td>
+          <td>${kmT(e.km)}<div class="klein">${e.dauer_min != null ? std(e.dauer_min) : ""}${e.hm_auf != null ? ` · ${e.hm_auf} Hm` : ""}</div></td>
+          <td>${SICHER[e.sicherheit] || ""} ${e.loipe_titel ? esc(e.loipe_titel) : `<span class="klein">Loipe unbekannt</span>`}<div class="klein">${esc(e.sicherheit || "")}${e.quelle === "spur" ? " · aus Spur-Upload" : ""}</div></td>
+          <td style="white-space:nowrap"><button data-tbedit="${esc(e.id)}" title="Loipe ändern">✏️</button><button data-tbweg="${esc(e.id)}" title="Eintrag löschen">🗑</button></td></tr>
+          <tr id="edit-${esc(e.id)}" style="display:none"><td colspan="4"><select data-tbloipe="${esc(e.id)}" style="max-width:100%"><option value="">– keine / unbekannt –</option>${loipenOpt.map((l) => `<option value="${esc(l.id)}" ${l.id === e.loipe ? "selected" : ""}>${esc(l.titel)}</option>`).join("")}</select></td></tr>`).join("")}</table>
+      <div class="hinweis">📍 eigene Spur · ✅ sicher erkannt (Großteil der Strecke auf der Loipe) · ❔ vermutlich · ✋ von Hand · Für Kilometer und Stunden zählt jede Aktivität, egal ob eine Loipe erkannt wurde.</div>
+    </div>`;
+    el.querySelector("#zurueck").addEventListener("click", (ev) => {
+      ev.preventDefault();
+      this._zeigeListe();
+    });
+    el.querySelector("#saison")?.addEventListener("change", (ev) => this._zeigeTagebuch(ev.target.value));
+    el.querySelector("#tbwahl").addEventListener("click", () => el.querySelector("#tbdatei").click());
+    el.querySelector("#tbdatei").addEventListener("change", (ev) => this._tbDateien([...ev.target.files]));
+    el.querySelectorAll("[data-eintrag]").forEach((z) => z.addEventListener("click", (ev) => {
+      if (ev.target.closest("button")) return;
+      this._tbZeigen(z.dataset.eintrag);
+    }));
+    el.querySelectorAll("[data-tbedit]").forEach((b) => b.addEventListener("click", () => {
+      const r = el.querySelector(`#edit-${CSS.escape(b.dataset.tbedit)}`);
+      r.style.display = r.style.display === "none" ? "" : "none";
+    }));
+    el.querySelectorAll("[data-tbloipe]").forEach((sel) => sel.addEventListener("change", async () => {
+      await this._hass.callApi("POST", "langlauf_allgaeu/tagebuch", { aktion: "aendern", id: sel.dataset.tbloipe, loipe: sel.value || null });
+      this._zeigeTagebuch(s);
+    }));
+    el.querySelectorAll("[data-tbweg]").forEach((b) => b.addEventListener("click", async () => {
+      if (!confirm("Diesen Tagebuch-Eintrag löschen?")) return;
+      await this._hass.callApi("POST", "langlauf_allgaeu/tagebuch", { aktion: "loeschen", id: b.dataset.tbweg });
+      this._zeigeTagebuch(s);
+    }));
+  }
+
+  async _tbZeigen(eid) {
+    const r = await this._hass.callApi("GET", `langlauf_allgaeu/tagebuch?spur=${encodeURIComponent(eid)}`);
+    this._hervorEbene.clearLayers();
+    if (!r.c?.length) return;
+    const poly = this._L.polyline(r.c, { renderer: this._linienRenderer, color: "#8e24aa", weight: 5, opacity: 0.9, interactive: false }).addTo(this._hervorEbene);
+    this._karte.fitBounds(poly.getBounds(), { maxZoom: 15, padding: [30, 30] });
+  }
+
+  async _tbDateien(dateien) {
+    const box = this._root.getElementById("tbvorschau");
+    const laeufer = [...this._root.querySelectorAll(".tbl:checked")].map((c) => c.value);
+    if (!dateien.length) return;
+    if (dateien.length > 1) {
+      let ok = 0, dopp = 0, fehl = [];
+      for (const [i, d] of dateien.entries()) {
+        box.innerHTML = `<div class="klein">Trage ${i + 1} von ${dateien.length} ein …</div>`;
+        try {
+          const r = await this._hass.callApi("POST", "langlauf_allgaeu/tagebuch", { aktion: "speichern", gpx: await d.text(), laeufer, datei: d.name });
+          r.doppelt ? dopp++ : ok++;
+        } catch (e) {
+          fehl.push(`${d.name}: ${e?.body?.message || e.message || e}`);
+        }
+      }
+      alert(`${ok} eingetragen${dopp ? `, ${dopp} waren schon im Tagebuch` : ""}${fehl.length ? `\n\nNicht lesbar:\n${fehl.join("\n")}` : ""}`);
+      this._zeigeTagebuch();
+      return;
+    }
+    const d = dateien[0];
+    box.innerHTML = `<div class="klein">Werte ${esc(d.name)} aus …</div>`;
+    try {
+      const text = await d.text();
+      const v = await this._hass.callApi("POST", "langlauf_allgaeu/tagebuch", { aktion: "vorschau", gpx: text, laeufer });
+      this._hervorEbene.clearLayers();
+      const poly = this._L.polyline(v.c, { renderer: this._linienRenderer, color: "#8e24aa", weight: 5, opacity: 0.9, interactive: false }).addTo(this._hervorEbene);
+      this._karte.fitBounds(poly.getBounds(), { maxZoom: 15, padding: [30, 30] });
+      const kand = [...(v.kandidaten || [])];
+      if (v.loipe && !kand.some((k) => k.id === v.loipe)) kand.unshift({ id: v.loipe, titel: v.loipe_titel || v.loipe, km_entfernt: 0 });
+      const opts = kand.map((k) => `<option value="${esc(k.id)}" ${k.id === v.loipe ? "selected" : ""}>${esc(k.titel)} (${String(k.km_entfernt).replace(".", ",")} km)</option>`).join("");
+      box.innerHTML = `<div style="margin-top:8px"><b>${v.datum ? v.datum.split("-").reverse().join(".") : "ohne Datum"}</b> · ${String(v.km).replace(".", ",")} km${v.dauer_min != null ? ` · ${v.dauer_min} min` : ""}${v.hm_auf != null ? ` · ${v.hm_auf} Hm` : ""}
+        <div class="klein">${v.loipe ? `Erkannt: ${esc(v.loipe_titel)} (${esc(v.sicherheit)}${v.anteil ? `, ${Math.round(v.anteil * 100)} % der Strecke auf der Loipe` : ", nach Startpunkt"})` : "Keine Loipe erkannt"}</div>
+        ${v.doppelt ? `<div class="warn">Diese Aktivität ist schon im Tagebuch.</div>` : ""}
+        <div style="margin:6px 0">Loipe: <select id="tbloipe"><option value="">– keine / unbekannt –</option>${opts}</select></div>
+        <button id="tbja" ${v.doppelt ? "disabled" : ""}>Ins Tagebuch</button> <button id="tbnein">Abbrechen</button></div>`;
+      box.querySelector("#tbnein").addEventListener("click", () => this._zeigeTagebuch());
+      box.querySelector("#tbja").addEventListener("click", async () => {
+        const gewaehlt = box.querySelector("#tbloipe").value;
+        const daten = { aktion: "speichern", gpx: text, laeufer, datei: d.name };
+        if (gewaehlt !== (v.loipe || "")) daten.loipe = gewaehlt || null; // nur bei Änderung als „von Hand“
+        await this._hass.callApi("POST", "langlauf_allgaeu/tagebuch", daten);
+        this._zeigeTagebuch();
+      });
+    } catch (e) {
+      box.innerHTML = `<div class="warn">${esc(e?.body?.message || e.message || e)}</div>`;
+    }
   }
 
   // ------------------------------------------------------------ eigene Spur
@@ -876,6 +1009,7 @@ class LanglaufKarteCard extends HTMLElement {
     const a = this._ansicht;
     if (a.art === "loipe" && this._loipen[a.id]) this._zeigeLoipe(a.id, false);
     else if (a.art === "gebiet" && this._daten.gebiete[a.id]) this._zeigeGebiet(a.id, false);
+    else if (a.art === "tagebuch") return; // Tagebuch nicht bei jedem Datenabruf neu zeichnen
     else this._zeigeListe();
   }
 

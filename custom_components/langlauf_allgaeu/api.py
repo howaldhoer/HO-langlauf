@@ -88,3 +88,49 @@ class LanglaufSpurView(HomeAssistantView):
         except ValueError as err:
             return self.json_message(str(err), 400)
         return self.json_message("Unbekannte Aktion", 400)
+
+
+class LanglaufTagebuchView(HomeAssistantView):
+    """Langlauf-Tagebuch: Aktivitäten, Statistik, Upload."""
+
+    url = f"/api/{DOMAIN}/tagebuch"
+    name = f"api:{DOMAIN}:tagebuch"
+    requires_auth = True
+
+    async def get(self, request: web.Request) -> web.Response:
+        c = _coordinator(request)
+        if c is None:
+            return self.json_message("Nicht eingerichtet", 404)
+        eid = request.query.get("spur")
+        if eid:
+            return self.json({"c": c.tagebuch_spur(eid)})
+        return self.json(c.tagebuch_daten())
+
+    async def post(self, request: web.Request) -> web.Response:
+        c = _coordinator(request)
+        if c is None:
+            return self.json_message("Nicht eingerichtet", 404)
+        try:
+            d = await request.json()
+        except ValueError:
+            return self.json_message("Ungültige Anfrage", 400)
+        aktion = d.get("aktion")
+        laeufer = d.get("laeufer") if isinstance(d.get("laeufer"), list) else []
+        try:
+            if aktion in ("vorschau", "speichern"):
+                text = d.get("gpx") or ""
+                if len(text) > 15_000_000:
+                    return self.json_message("Datei zu groß", 413)
+                if aktion == "vorschau":
+                    return self.json(await c.async_aktivitaet_vorschau(text, laeufer))
+                return self.json(await c.async_aktivitaet_speichern(text, laeufer, d.get("loipe"), d.get("datei"),
+                                                                    "loipe" in d))
+            if aktion == "aendern":
+                await c.async_eintrag_aendern(str(d.get("id")), d)
+                return self.json({"ok": True})
+            if aktion == "loeschen":
+                await c.async_eintrag_loeschen(str(d.get("id")))
+                return self.json({"ok": True})
+        except ValueError as err:
+            return self.json_message(str(err), 400)
+        return self.json_message("Unbekannte Aktion", 400)

@@ -20,7 +20,7 @@ from homeassistant.helpers.update_coordinator import DataUpdateCoordinator
 from homeassistant.util import dt as dt_util
 from pathlib import Path
 
-from . import bewertung, empfehlung, geo, hoehe as hh, sonne as so, spur as sp, zusammenfuehrung as zf
+from . import bewertung, empfehlung, geo, hoehe as hh, sonne as so, spur as sp, tagebuch as tb, zusammenfuehrung as zf
 from .const import (
     BBOX,
     DOMAIN,
@@ -102,6 +102,8 @@ class LanglaufCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         self.sonne: dict[str, Any] = {"loipen": {}}
         self._spuren_store = Store(hass, 1, f"{DOMAIN}.spuren")
         self.spuren: dict[str, Any] = {"loipen": {}}
+        self._tagebuch_store = Store(hass, 1, f"{DOMAIN}.tagebuch")
+        self.tagebuch: dict[str, Any] = {"eintraege": []}
         self.daten: dict[str, Any] = _leer()
         self.geometrie: dict[str, Any] = {"abgerufen_am": None, "wege": []}
         self.verlauf: dict[str, Any] = {"tage": {}}
@@ -125,6 +127,7 @@ class LanglaufCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         self.hoehen = (await self._hoehen_store.async_load()) or self.hoehen
         self.sonne = (await self._sonne_store.async_load()) or self.sonne
         self.spuren = (await self._spuren_store.async_load()) or self.spuren
+        self.tagebuch = (await self._tagebuch_store.async_load()) or self.tagebuch
         for lid, e in list(self.spuren.get("loipen", {}).items()):
             if "c" in e:  # altes Format: eine Spur -> Versionsliste
                 self.spuren["loipen"][lid] = {"versionen": [e]}
@@ -1164,6 +1167,12 @@ class LanglaufCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         eintrag = self.spuren.setdefault("loipen", {}).setdefault(lid, {})
         eintrag["versionen"] = ([e] + (eintrag.get("versionen") or []))[: self.MAX_SPUREN]
         await self._spuren_store.async_save(self.spuren)
+        # jede hochgeladene Spur zählt auch fürs Tagebuch (ganze Aufzeichnung)
+        try:
+            a = await self.hass.async_add_executor_job(tb.auswerten, text)
+            await self._tagebuch_eintragen(a, e["laeufer"], lid, "eigene Spur", 1.0, "spur", dateiname)
+        except ValueError:
+            pass
         self._auswerten()
         self._melden()
         self.hass.async_create_background_task(self._nach_spur(), f"{DOMAIN}_spur_nachlauf")
@@ -1186,6 +1195,79 @@ class LanglaufCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         self._auswerten()
         self._melden()
         self.hass.async_create_background_task(self._nach_spur(), f"{DOMAIN}_spur_nachlauf")
+
+    # ------------------------------------------------------------ Tagebuch
+    def _loipen_linien(self) -> tuple[dict, dict]:
+        linien: dict[str, list] = {}
+        for w in self.geometrie_daten():
+            if w.get("lp") and w.get("c"):
+                linien.setdefault(w["lp"], []).append(w["c"])
+        loipen = (getattr(self, "auswertung", {}) or {}).get("loipen") or {}
+        starts = {lid: (l.get("lat"), l.get("lon")) for lid, l in loipen.items() if l.get("genau") not in ("ortsmitte", None)}
+        return linien, starts
+
+    async def async_aktivitaet_vorschau(self, text: str, laeufer: list | None = None) -> dict:
+        if not getattr(self, "auswertung", None):
+            self._auswerten()
+        a = await self.hass.async_add_executor_job(tb.auswerten, text)
+        linien, starts = self._loipen_linien()
+        z = await self.hass.async_add_executor_job(tb.zuordnen, a["c"], linien, starts)
+        loipen = self.auswertung["loipen"]
+        nah = sorted(((lid, geo.entfernung_km(a["c"][0][0], a["c"][0][1], la, lo)) for lid, (la, lo) in starts.items() if la is not None),
+                     key=lambda x: x[1])[:15]
+        a.update(z, doppelt=tb.doppelt({**a, "laeufer": laeufer or []}, self.tagebuch["eintraege"]),
+                 kandidaten=[{"id": lid, "titel": loipen[lid]["titel"], "km_entfernt": round(d, 1)} for lid, d in nah],
+                 loipe_titel=loipen.get(z["loipe"], {}).get("titel") if z["loipe"] else None)
+        return a
+
+    async def _tagebuch_eintragen(self, a: dict, laeufer: list, lid: str | None, sicherheit: str, anteil: float,
+                                  quelle: str, datei: str | None) -> dict:
+        import uuid
+        neu = {"id": uuid.uuid4().hex[:12], "start": a.get("start"), "datum": a.get("datum"), "dauer_min": a.get("dauer_min"),
+               "km": a.get("km"), "hm_auf": a.get("hm_auf"), "laeufer": [str(n)[:40] for n in (laeufer or [])][:6],
+               "loipe": lid, "sicherheit": sicherheit if lid else "unbekannt", "anteil": anteil, "quelle": quelle,
+               "datei": (datei or "")[:120], "hochgeladen": dt_util.utcnow().isoformat(), "c": a.get("c") or []}
+        if tb.doppelt(neu, self.tagebuch["eintraege"]):
+            return {"doppelt": True}
+        self.tagebuch["eintraege"].append(neu)
+        await self._tagebuch_store.async_save(self.tagebuch)
+        self._melden()
+        return {"ok": True, "id": neu["id"]}
+
+    async def async_aktivitaet_speichern(self, text: str, laeufer: list, loipe: str | None, datei: str | None,
+                                         loipe_gewaehlt: bool) -> dict:
+        v = await self.async_aktivitaet_vorschau(text, laeufer)
+        lid, sicherheit, anteil = v["loipe"], v["sicherheit"], v["anteil"]
+        if loipe_gewaehlt:  # Nutzer hat die Loipe ausdrücklich gewählt (oder „keine“)
+            lid, sicherheit = (loipe or None), ("von Hand" if loipe else "unbekannt")
+        return await self._tagebuch_eintragen(v, laeufer, lid, sicherheit, anteil, "aktivitaet", datei)
+
+    async def async_eintrag_aendern(self, eid: str, daten: dict) -> None:
+        for e in self.tagebuch["eintraege"]:
+            if e["id"] == eid:
+                if "loipe" in daten:
+                    e["loipe"] = daten["loipe"] or None
+                    e["sicherheit"] = "von Hand" if e["loipe"] else "unbekannt"
+                if isinstance(daten.get("laeufer"), list):
+                    e["laeufer"] = [str(n)[:40] for n in daten["laeufer"]][:6]
+        await self._tagebuch_store.async_save(self.tagebuch)
+
+    async def async_eintrag_loeschen(self, eid: str) -> None:
+        self.tagebuch["eintraege"] = [e for e in self.tagebuch["eintraege"] if e["id"] != eid]
+        await self._tagebuch_store.async_save(self.tagebuch)
+
+    def tagebuch_daten(self) -> dict:
+        loipen = (getattr(self, "auswertung", {}) or {}).get("loipen") or {}
+        eintraege = sorted(self.tagebuch["eintraege"], key=lambda e: e.get("start") or e.get("hochgeladen") or "", reverse=True)
+        return {
+            "eintraege": [{**{k: v for k, v in e.items() if k != "c"},
+                           "loipe_titel": loipen.get(e["loipe"], {}).get("titel") if e.get("loipe") else None,
+                           "saison": tb.saison(e.get("datum"))} for e in eintraege],
+            "statistik": tb.statistik(eintraege),
+        }
+
+    def tagebuch_spur(self, eid: str) -> list:
+        return next((e.get("c") or [] for e in self.tagebuch["eintraege"] if e["id"] == eid), [])
 
     async def async_notiz_setzen(self, lid: str, text: str | None) -> None:
         """Eigene Infos zur Loipe (freier Text)."""
