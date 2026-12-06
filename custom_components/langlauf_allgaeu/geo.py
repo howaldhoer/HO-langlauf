@@ -56,7 +56,9 @@ def overpass_abfrage(bbox: tuple[float, float, float, float]) -> str:
         f'out geom qt;'
         # Loipen-Routen (Relationen mit piste:type=nordic): Name + Mitgliedswege,
         # auch wenn die Wege selbst nicht als Loipe markiert sind
-        f'rel["piste:type"="nordic"]({s},{w},{n},{e})->.r;'
+        f'(rel["piste:type"="nordic"]({s},{w},{n},{e});'
+        # Ski-Routen ohne piste:type nur, wenn der Name eindeutig eine Loipe ist (keine Skitouren/Abfahrten)
+        f'rel["route"="ski"][!"piste:type"]["name"~"loipe|langlauf|skating|skate|rundkurs",i]({s},{w},{n},{e});)->.r;'
         f'.r out body qt;'
         f'way(r.r)["piste:type"!="nordic"];'
         f'out geom qt;'

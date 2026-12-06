@@ -39,6 +39,7 @@ from .const import (
     USER_AGENT,
 )
 from .quellen import allgaeu_de as ad
+from .quellen import allgaeu_touren as at
 from .quellen import intermaps as im
 from .quellen import wetter as wt
 from .quellen import loipen_allgaeu as la
@@ -756,60 +757,123 @@ class LanglaufCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             _LOGGER.warning("allgaeu.de nicht abrufbar: %s", text)
             q["fehler"] = text
 
+    async def _gpx_laden(self, ablage: dict, schluessel: str, url: str, name: str, quelle: str | None) -> bool:
+        """Eine GPX-Strecke laden; True, wenn ein Abruf stattfand."""
+        alt = ablage.get(schluessel)
+        if alt and alt.get("url") == url and alt.get("stand"):
+            alter = dt_util.utcnow() - dt_util.parse_datetime(alt["stand"])
+            alt_format = not alt.get("c") and "fehler" not in alt  # vor 0.6.3 ohne Diagnose gespeichert
+            # erfolgreich: 30 Tage behalten; fehlgeschlagen: nach 1 Tag erneut versuchen
+            if not alt_format and alter.days < (30 if alt.get("c") else 1):
+                return False
+        fehler = None
+        punkte: list = []
+        try:
+            roh = await self._hole(url, allow_redirects=True)
+            punkte = ad.parse_gpx(roh)
+            if not punkte:
+                kopf = roh[:120].decode("utf-8", errors="replace").replace("\n", " ")
+                fehler = f"keine GPX-Punkte (Antwort beginnt mit: {kopf!r})"
+        except Exception as err:  # noqa: BLE001
+            fehler = f"{type(err).__name__}: {err}"[:200]
+        if fehler:
+            _LOGGER.info("GPX %s (%s): %s", name, quelle, fehler)
+        ablage[schluessel] = {
+            "url": url,
+            "stand": dt_util.utcnow().isoformat(),
+            "c": geo.vereinfache(punkte) if len(punkte) > 2 else [],
+            "fehler": fehler,
+            "quelle": quelle,
+        }
+        return True
+
     async def async_allgaeu_strecken(self) -> None:
-        """GPX-Strecken von allgaeu.de laden (nur eberl-online, je Strecke höchstens alle 30 Tage)."""
+        """GPX-Strecken laden: allgaeu.de-Schneebericht und allgaeu.de-Touren (Outdooractive)."""
         if getattr(self, "_gpx_laeuft", False):
             return
         self._gpx_laeuft = True
         try:
+            neu = 0
             liste = self.daten.get("quell_daten", {}).get("allgaeu_de", {}).get("loipen", [])
             ablage = self.geometrie.setdefault("allgaeu", {})
-            neu = 0
+            schon = set()
             for l in liste:
                 if not l.get("gpx_ladbar"):
                     continue
-                alt = ablage.get(l["id"])
-                if alt and alt.get("url") == l["gpx"] and alt.get("stand"):
-                    alter = dt_util.utcnow() - dt_util.parse_datetime(alt["stand"])
-                    # erfolgreich: 30 Tage behalten; fehlgeschlagen: nach 1 Tag erneut versuchen
-                    alt_format = not alt.get("c") and "fehler" not in alt  # vor 0.6.3 ohne Diagnose gespeichert
-                    if not alt_format and alter.days < (30 if alt.get("c") else 1):
-                        continue
-                fehler = None
-                punkte: list = []
-                try:
-                    roh = await self._hole(l["gpx"], allow_redirects=True)
-                    punkte = ad.parse_gpx(roh)
-                    if not punkte:
-                        kopf = roh[:120].decode("utf-8", errors="replace").replace("\n", " ")
-                        fehler = f"keine GPX-Punkte (Antwort beginnt mit: {kopf!r})"
-                except Exception as err:  # noqa: BLE001
-                    fehler = f"{type(err).__name__}: {err}"[:200]
-                if fehler:
-                    _LOGGER.info("GPX %s (%s): %s", l["name"], l.get("gpx_quelle"), fehler)
-                ablage[l["id"]] = {
-                    "url": l["gpx"],
-                    "stand": dt_util.utcnow().isoformat(),
-                    "c": geo.vereinfache(punkte) if len(punkte) > 2 else [],
-                    "fehler": fehler,
-                }
-                neu += 1
-                if neu % 20 == 0:
-                    await self._geo_store.async_save(self.geometrie)
-                await asyncio.sleep(1)
+                schon.add(l["gpx"])
+                if await self._gpx_laden(ablage, l["id"], l["gpx"], l["name"], l.get("gpx_quelle")):
+                    neu += 1
+                    if neu % 20 == 0:
+                        await self._geo_store.async_save(self.geometrie)
+                    await asyncio.sleep(1)
+            touren_ablage = self.geometrie.setdefault("touren", {})
+            for t in (self.daten.get("touren") or {}).get("liste", []):
+                url = at.GPX.format(oa=t["oa_id"])
+                if url in schon or any(t["oa_id"] in u for u in schon):
+                    continue  # schon über den Schneebericht geladen
+                if await self._gpx_laden(touren_ablage, t["oa_id"], url, t["name"], "outdooractive"):
+                    neu += 1
+                    if neu % 20 == 0:
+                        await self._geo_store.async_save(self.geometrie)
+                    await asyncio.sleep(1)
             if neu:
                 await self._geo_store.async_save(self.geometrie)
                 self._melden()
         finally:
             self._gpx_laeuft = False
 
-    # ------------------------------------------------------------ Wetter (Open-Meteo)
+    def touren_faellig(self) -> bool:
+        stand = (self.daten.get("touren") or {}).get("stand")
+        return not stand or (dt_util.utcnow() - dt_util.parse_datetime(stand)).days >= 30
+
+    async def async_touren_aktualisieren(self) -> None:
+        """Langlauf-Touren von allgaeu.de einlesen (einmal im Monat), danach GPX laden."""
+        if getattr(self, "_touren_laeuft", False):
+            return
+        self._touren_laeuft = True
+        q = self.daten["quellen"].setdefault("allgaeu_touren", {})
+        q["letzter_versuch"] = dt_util.utcnow().isoformat()
+        try:
+            slugs: list[str] = []
+            for seite in range(1, at.MAX_SEITEN + 1):
+                html = (await self._hole(at.LISTE.format(seite=seite))).decode("utf-8", errors="replace")
+                neu = [x for x in at.parse_liste(html) if x not in slugs]
+                if not neu:
+                    break
+                slugs.extend(neu)
+                await asyncio.sleep(1)
+            touren = []
+            for slug in slugs:
+                try:
+                    html = (await self._hole(at.TOUR.format(slug=slug))).decode("utf-8", errors="replace")
+                    t = at.parse_tour(html, slug)
+                    if t:
+                        touren.append(t)
+                except Exception as err:  # noqa: BLE001
+                    _LOGGER.debug("Tour %s: %s", slug, err)
+                await asyncio.sleep(1)
+            if not touren:
+                raise ValueError("keine Touren gefunden (Seite umgebaut?)")
+            self.daten["touren"] = {"stand": dt_util.utcnow().isoformat(), "liste": touren}
+            q.update({"letzter_erfolg": self.daten["touren"]["stand"], "fehler": None, "anzahl": len(touren)})
+            await self._store.async_save(self.daten)
+            self._melden()
+        except Exception as err:  # noqa: BLE001
+            _LOGGER.warning("allgaeu.de-Touren nicht abrufbar: %s", err)
+            q["fehler"] = str(err)[:300]
+            await self._store.async_save(self.daten)
+        finally:
+            self._touren_laeuft = False
+        await self.async_allgaeu_strecken()
+
     def gpx_statistik(self) -> dict[str, Any]:
         """Je GPX-Quelle: geladen / fehlgeschlagen, dazu ein Beispiel-Fehler (Diagnose)."""
         quelle = {q["id"]: q.get("gpx_quelle") for q in self.daten.get("quell_daten", {}).get("allgaeu_de", {}).get("loipen", [])}
         erg: dict[str, Any] = {}
-        for pid, e in self.geometrie.get("allgaeu", {}).items():
-            z = erg.setdefault(quelle.get(pid) or "?", {"geladen": 0, "fehlgeschlagen": 0, "beispiel_fehler": None})
+        eintraege = [(quelle.get(pid) or "?", e) for pid, e in self.geometrie.get("allgaeu", {}).items()]
+        eintraege += [("allgaeu_touren", e) for e in self.geometrie.get("touren", {}).values()]
+        for q, e in eintraege:
+            z = erg.setdefault(q, {"geladen": 0, "fehlgeschlagen": 0, "beispiel_fehler": None})
             if e.get("c"):
                 z["geladen"] += 1
             else:
@@ -1236,6 +1300,49 @@ class LanglaufCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                     if all(x["url"] != tour for x in links):
                         links.append({"text": "Strecke: Outdooractive", "url": tour})
 
+        # allgaeu.de-Touren (Outdooractive): nur Verlauf + Links, kein Status
+        self._touren_ziel = {}
+        touren = (self.daten.get("touren") or {}).get("liste", [])
+        if touren:
+            schon_oa = {
+                m.group(1)
+                for q in (agd.get("loipen") or [])
+                for m in [re.search(r"i=(\d+)", q.get("gpx") or "")]
+                if m
+            }
+            pos = {k: (g["lat"], g["lon"]) for k, g in self.daten["gebiete"].items() if g.get("lat") is not None}
+            t_liste = []
+            for t in touren:
+                if t["oa_id"] in schon_oa or t.get("lat") is None:
+                    continue
+                ort, name = at.ort_und_name(t["name"])
+                nah = sorted((geo.entfernung_km(t["lat"], t["lon"], p_[0], p_[1]), k) for k, p_ in pos.items())
+                strecke = (self.geometrie.get("touren", {}).get(t["oa_id"]) or {}).get("c") or None
+                t_liste.append((t, {
+                    "key": t["oa_id"], "name": name, "km": t.get("laenge_km"),
+                    "gebiete": [k for d, k in nah[:3] if d <= 12],
+                    "punkte": strecke or [[t["lat"], t["lon"]]],
+                }))
+            ziel_km = [{**l, "km": max(l.get("skating_km") or 0, l.get("klassisch_km") or 0) or None} for l in alle + neue]
+            zuo = zf.zuordnen([x[1] for x in t_liste], ziel_km, self.zuordnung_korrekturen, "allgaeu_touren")
+            nach_id = {l["id"]: l for l in alle + neue}
+            belegt: set[str] = set()
+            for t, ql in t_liste:
+                lid = zuo.get(t["oa_id"])
+                ziel_l = nach_id.get(lid)
+                if ziel_l is None or lid in belegt:
+                    continue  # nicht eindeutig zuordenbar: Verlauf erscheint ohne Loipe
+                belegt.add(lid)
+                self._touren_ziel[t["oa_id"]] = lid
+                links = ziel_l.setdefault("links", [])
+                for text, url in (("Tour auf allgaeu.de", t["url"]), ("Strecke: Outdooractive", f"https://www.outdooractive.com/de/r/{t['oa_id']}")):
+                    if all(x["url"] != url for x in links):
+                        links.append({"text": text, "url": url})
+                zuordnung_info.setdefault(lid, []).append(f"Verlauf: allgaeu.de-Tour „{t['name']}“ (Outdooractive {t['oa_id']})")
+                if ziel_l.get("genau") in ("ortsmitte", "ortsteil", None):
+                    ziel_l.update(lat=t["lat"], lon=t["lon"], genau="startpunkt",
+                                  verortung_quelle="Startpunkt der Tour auf allgaeu.de")
+
         alle.extend(neue)
         # recherchierte Startpunkte gelten auch für Loipen, die nur in anderen Quellen stehen
         for l in alle:
@@ -1370,6 +1477,15 @@ class LanglaufCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 technik = "+".join(t for t, an in (("classic", q["klassisch"]), ("skating", q["skating"])) if an)
                 wege.append({"id": f"lp{q['sid']}", "n": q["name"], "g": technik or None, "c": pkt,
                              "lp": ziel, "q": "loipenportal"})
+        touren_ziel = getattr(self, "_touren_ziel", {})
+        for t in (self.daten.get("touren") or {}).get("liste", []):
+            e = self.geometrie.get("touren", {}).get(t["oa_id"])
+            if not e or not e.get("c"):
+                continue
+            technik = "+".join(x for x, an in (("classic", t.get("klassisch")), ("skating", t.get("skating"))) if an)
+            wege.append({"id": f"oa{t['oa_id']}", "n": t["name"], "g": technik or None, "c": e["c"],
+                         "lp": touren_ziel.get(t["oa_id"]), "q": "outdooractive",
+                         "u": f"https://www.outdooractive.com/de/r/{t['oa_id']}"})
         agd_geo = self.geometrie.get("allgaeu", {})
         if agd_geo:
             ziele = getattr(self, "_allgaeu_ziel", {})

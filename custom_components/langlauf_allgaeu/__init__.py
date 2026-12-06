@@ -111,6 +111,8 @@ async def async_setup_entry(hass: HomeAssistant, entry: LanglaufConfigEntry) -> 
         await coordinator.async_status_aktualisieren()
         if coordinator.geometrie_faellig():
             await coordinator.async_geometrie_aktualisieren()
+        if coordinator.touren_faellig():
+            hass.async_create_background_task(coordinator.async_touren_aktualisieren(), f"{DOMAIN}_touren")
 
     entry.async_on_unload(
         async_track_time_change(
@@ -135,7 +137,10 @@ async def async_setup_entry(hass: HomeAssistant, entry: LanglaufConfigEntry) -> 
             await coordinator.async_geometrie_aktualisieren()
         if coordinator.wetter_faellig():
             await coordinator.async_wetter_aktualisieren()
-        await coordinator.async_allgaeu_strecken()
+        if coordinator.touren_faellig():
+            await coordinator.async_touren_aktualisieren()  # lädt danach auch die GPX-Strecken
+        else:
+            await coordinator.async_allgaeu_strecken()
         await coordinator.async_startpunkte()
 
     entry.async_create_background_task(hass, _start(), f"{DOMAIN}_start")

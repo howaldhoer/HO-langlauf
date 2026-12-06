@@ -69,3 +69,13 @@ def test_vorschlag_und_bestaetigung():
     zuo = {"b": [0]}
     erledigt = geo.bestaetigte_anwenden(wege, zuo, {"a": ["1"]})
     assert erledigt == {"a"} and zuo == {"a": [0]} and wege[0]["lp"] == "a" and wege[0]["lz"] == "bestaetigt"
+
+
+def test_ski_route_relation_ohne_piste_type():
+    daten = {"elements": [
+        {"type": "relation", "id": 7, "tags": {"type": "route", "route": "ski", "name": "Eschachtalloipe (5km)"},
+         "members": [{"type": "way", "ref": 20}]},
+        {"type": "way", "id": 20, "tags": {"highway": "track"}, "geometry": [{"lat": 47.8, "lon": 10.0}, {"lat": 47.81, "lon": 10.0}]},
+    ]}
+    wege = geo.wege_aus_overpass(daten)
+    assert len(wege) == 1 and wege[0]["n"] == "Eschachtalloipe (5km)"
