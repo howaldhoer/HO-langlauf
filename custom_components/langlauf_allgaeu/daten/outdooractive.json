@@ -365,5 +365,197 @@
   "name": "Langenwanger Runde",
   "autor": "Outdooractive Redaktion",
   "stufe": "offiziell"
+ },
+ "leutkirch__3_2_dorfrunde_winterstetten_skating": {
+  "oa": "1514989",
+  "name": "3.2 Dorfrunde Winterstetten (Skating)",
+  "autor": "Touristinfo Leutkirch im Allgäu",
+  "stufe": "offiziell"
+ },
+ "isny_maierhoefen__beurener_loipe": {
+  "oa": "1515688",
+  "name": "Beurener Loipe",
+  "autor": "Isny Marketing GmbH",
+  "stufe": "offiziell"
+ },
+ "isny_maierhoefen__badsee_loipe": {
+  "oa": "1494897",
+  "name": "Badseeloipe",
+  "autor": "Isny Marketing GmbH",
+  "stufe": "offiziell"
+ },
+ "weiler_simmerberg__rieder_loipe": {
+  "oa": "1369441",
+  "name": "R21 Rieder-Loipe",
+  "autor": "Weiler im Allgäu",
+  "stufe": "offiziell"
+ },
+ "missen_wilhams__dorfloipe": {
+  "oa": "1483787",
+  "name": "Dorfloipe",
+  "autor": "Gemeinde Missen-Wilhams, Tourismusbüro",
+  "stufe": "offiziell"
+ },
+ "missen_wilhams__stixner_loipe": {
+  "oa": "1504675",
+  "name": "Stixner Loipe",
+  "autor": "Gemeinde Missen-Wilhams, Tourismusbüro",
+  "stufe": "offiziell"
+ },
+ "missen_wilhams__tuffenmoosrunde": {
+  "oa": "1556981",
+  "name": "Tuffenmoosrunde",
+  "autor": "Gemeinde Missen-Wilhams, Tourismusbüro",
+  "stufe": "offiziell"
+ },
+ "missen_wilhams__thaler_hoehe_loipe": {
+  "oa": "1515036",
+  "name": "Thaler-Höhe-Loipe",
+  "autor": "Gemeinde Missen-Wilhams, Tourismusbüro",
+  "stufe": "offiziell"
+ },
+ "missen_wilhams__anschluss_diepolz_knottenried": {
+  "oa": "1525709",
+  "name": "Verbindung Rieggis - Loipenparadies Knottenried (W 7)",
+  "autor": "Allgäuer Seenland",
+  "stufe": "offiziell"
+ },
+ "oberstaufen__verbindungsloipe_kalzhofer_l_moosrunde": {
+  "oa": "64916655",
+  "name": "Verbindung Kalzhofer L. - Moos-Loipe",
+  "autor": "Oberstaufen Tourismus Marketing GmbH",
+  "stufe": "offiziell"
+ },
+ "oberstaufen__verbindungsloipe_kalzhofer_l_schwarzenbachtal": {
+  "oa": "64916869",
+  "name": "Verbindungsloipe Kalzhofer L. - Schwarzenbachtal",
+  "autor": "Oberstaufen Tourismus Marketing GmbH",
+  "stufe": "offiziell"
+ },
+ "bad_groenenbach__groenenbach_loipe": {
+  "oa": "1397211",
+  "name": "Loipe in Bad Grönenbach",
+  "autor": "Outdooractive Redaktion",
+  "stufe": "offiziell"
+ },
+ "ettringen__siebnacher_rundkurs_1": {
+  "oa": "13054179",
+  "name": "Siebnacher Loipen - Rundkurs 1",
+  "autor": "Kneippland Unterallgäu",
+  "stufe": "offiziell"
+ },
+ "dietmannsried__7_dietmannsried": {
+  "oa": "1535884",
+  "name": "Dietmannsried",
+  "autor": "Markt Dietmannsried",
+  "stufe": "offiziell"
+ },
+ "buchenberg__eschacher_wettkampfloipe": {
+  "oa": "1556783",
+  "name": "Eschacher Wettkampfloipe",
+  "autor": "Allgäuer Seenland",
+  "stufe": "offiziell"
+ },
+ "buchenberg__eschacher_weiher_brotzeitstube_schneider": {
+  "oa": "1505081",
+  "name": "Loipe Brotzeitstube Schneider",
+  "autor": "Allgäuer Seenland",
+  "stufe": "offiziell"
+ },
+ "wiggensbach__nr_2_verbindungsloipe_wiggensbach_ermengerst": {
+  "oa": "1546781",
+  "name": "Verbindungsloipe Wiggensbach - Ermengerst",
+  "autor": "Markt Wiggensbach",
+  "stufe": "offiziell"
+ },
+ "betzigau_wildpoldsried__loipe_kemptner_wald": {
+  "oa": "1484101",
+  "name": "Loipe Kempter Wald",
+  "autor": "Gemeinde Wildpoldsried",
+  "stufe": "offiziell"
+ },
+ "betzigau_wildpoldsried__moosloipe": {
+  "oa": "1536395",
+  "name": "Moosloipe",
+  "autor": "Gemeinde Wildpoldsried",
+  "stufe": "offiziell"
+ },
+ "waltenhofen__w6_seeloipe": {
+  "oa": "1484054",
+  "name": "Seeloipe - W 6",
+  "autor": "Allgäuer Seenland",
+  "stufe": "offiziell"
+ },
+ "waltenhofen__w1_2_stoffelbergloipe": {
+  "oa": "1494473",
+  "name": "Stoffelbergloipe (kleine Runde) - W 1",
+  "autor": "Allgäuer Seenland",
+  "stufe": "offiziell"
+ },
+ "waltenhofen__w5_holzach_loipe": {
+  "oa": "1515286",
+  "name": "Holzachloipe - W 5",
+  "autor": "Allgäuer Seenland",
+  "stufe": "offiziell"
+ },
+ "waltenhofen__w3_niedersonthofen_memhoelz": {
+  "oa": "1525721",
+  "name": "Verbindungsloipe Niedersonthofen - Memhölz - W 3",
+  "autor": "Allgäuer Seenland",
+  "stufe": "offiziell"
+ },
+ "markt_oberdorf__t1_osterried_runde": {
+  "oa": "6062783",
+  "name": "Thalhofen Osterried Runde",
+  "autor": "Touristikbüro Marktoberdorf",
+  "stufe": "offiziell"
+ },
+ "markt_oberdorf__t2_beggels_waeldle": {
+  "oa": "6065223",
+  "name": "Thalhofen Loipe über Beggels Wäldle und Sailer Stadel",
+  "autor": "Touristikbüro Marktoberdorf",
+  "stufe": "offiziell"
+ },
+ "markt_oberdorf__t3_schornrunde": {
+  "oa": "6065425",
+  "name": "Thalhofen Schornrunde",
+  "autor": "Touristikbüro Marktoberdorf",
+  "stufe": "offiziell"
+ },
+ "unterthingau_oberthingau__geisenried_seealpe": {
+  "oa": "1525429",
+  "name": "Geisenrieder Loipe zur Seealpe GSA",
+  "autor": "Touristikbüro Marktoberdorf",
+  "stufe": "offiziell"
+ },
+ "seeg_rueckholz__aleuthen_luimoos": {
+  "oa": "1546701",
+  "name": "Von Aleuthen über Luimoos (Se 2)",
+  "autor": "Verkehrsamt Rückholz",
+  "stufe": "offiziell"
+ },
+ "seeg_rueckholz__guggemoos_rueckholz": {
+  "oa": "1536338",
+  "name": "Von Guggemos nach Rückholz (Se 3)",
+  "autor": "Verkehrsamt Rückholz",
+  "stufe": "offiziell"
+ },
+ "wertach__kolpingloipe": {
+  "oa": "1536379",
+  "name": "Kolpingloipe",
+  "autor": "Touristinformation Wertach",
+  "stufe": "offiziell"
+ },
+ "kleinwalsertal__steinbock_loipe_weiher_baad": {
+  "oa": "1493815",
+  "name": "Steinbockloipe Runde über Baad",
+  "autor": "Kleinwalsertal Tourismus",
+  "stufe": "offiziell"
+ },
+ "allgaeu__609e5bf8bab60500123c888b": {
+  "oa": "806134141",
+  "name": "Steinbockloipe: Derra-Runde",
+  "autor": "Kleinwalsertal",
+  "stufe": "offiziell"
  }
 }
