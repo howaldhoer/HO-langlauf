@@ -153,6 +153,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: LanglaufConfigEntry) -> 
             await coordinator.async_allgaeu_strecken()
         await coordinator.async_startpunkte()
         await coordinator.async_oa_texte()
+        await coordinator.async_fahrzeiten()
         await coordinator.async_hoehen_aktualisieren()
         await coordinator.async_sonne_aktualisieren()
 

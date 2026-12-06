@@ -72,9 +72,21 @@ def bewerten(l: dict, wetter: dict | None) -> dict:
                 punkte += 5
                 gruende.append("frischer Neuschnee – Spuren wahrscheinlich bald")
 
-    # 3. Entfernung (Luftlinie als Näherung für Fahrzeit)
+    # 3. Entfernung: echte Fahrzeit, sonst Luftlinie als Näherung
+    f = l.get("fahrzeit_min")
     d = l.get("entfernung_km")
-    if d is not None:
+    if f is not None:
+        if f <= 25:
+            punkte += 20
+            gruende.append(f"nah ({f} min Fahrt)")
+        elif f <= 40:
+            punkte += 12
+        elif f <= 55:
+            punkte += 5
+        elif f > 75:
+            punkte -= 10
+            gruende.append(f"weit ({f} min Fahrt)")
+    elif d is not None:
         if d <= 20:
             punkte += 20
             gruende.append(f"nah ({d:.0f} km Luftlinie)")

@@ -149,6 +149,15 @@ function sonneText(so, lang) {
   if (!lang) return `${SONNE[so.stufe] || ""} ${so.stufe}`;
   return `${SONNE[so.stufe] || ""} ${so.stufe} · ca. ${String(so.stunden).replace(".", ",")} von ${String(so.moeglich).replace(".", ",")} h direkte Sonne<div class="klein">Berg- und Talschatten aus dem Geländemodell; Wald ist nicht berücksichtigt.</div>`;
 }
+// Fahrzeit; ohne Routing grob aus der Luftlinie geschätzt (Landstraße im Allgäu)
+function fahrMin(x) {
+  if (x?.fahrzeit_min != null) return x.fahrzeit_min;
+  return x?.entfernung_km != null ? Math.round(x.entfernung_km * 1.6 + 5) : null;
+}
+function fahrText(l) {
+  if (l.fahrzeit_min != null) return `🚗 ${l.fahrzeit_min} min`;
+  return l.entfernung_km != null ? `${Math.round(l.entfernung_km)} km Luftlinie` : "";
+}
 function eig(l, ...felder) {
   return felder.some((f) => (l.eigene_felder || []).includes(f)) ? ` <span class="klein" title="Aus deinen eigenen Angaben bzw. deiner GPX-Spur">· eigene Daten</span>` : "";
 }
@@ -184,7 +193,7 @@ class LanglaufKarteCard extends HTMLElement {
   }
 
   _filterLaden() {
-    const standard = { status: STATUS_FILTER.map(([k]) => k), fav: false, maxKm: 0, nurSkating: false, pruefen: false, maxProfil: 0, sonne: 0 };
+    const standard = { status: STATUS_FILTER.map(([k]) => k), fav: false, maxFahrt: 0, nurSkating: false, pruefen: false, maxProfil: 0, sonne: 0 };
     try {
       return { ...standard, ...(JSON.parse(localStorage.getItem(SPEICHER)) || {}) };
     } catch (e) {
@@ -813,7 +822,7 @@ class LanglaufKarteCard extends HTMLElement {
   }
   _filterAktiv() {
     const f = this._filter || {};
-    return !!(f.fav || f.nurSkating || f.maxKm || f.maxProfil || f.sonne || f.pruefen || (f.status && f.status.length !== STATUS_FILTER.length));
+    return !!(f.fav || f.nurSkating || f.maxFahrt || f.maxProfil || f.sonne || f.pruefen || (f.status && f.status.length !== STATUS_FILTER.length));
   }
   _sucheGeaendert(text) {
     this._suche = suchText(text).trim();
@@ -844,7 +853,7 @@ class LanglaufKarteCard extends HTMLElement {
     if (!f.status.includes(gruppe(l.status))) return false;
     if (f.fav && !l.favorit && !g?.favorit) return false;
     if (f.nurSkating && !hatSk(l)) return false;
-    if (f.maxKm && (l.entfernung_km == null || l.entfernung_km > f.maxKm)) return false;
+    if (f.maxFahrt && !(fahrMin(l) <= f.maxFahrt)) return false;
     if (f.maxProfil && !(PROFIL_RANG[l.hoehe?.stufe] <= f.maxProfil)) return false;
     if (f.sonne && !(SONNE_RANG[l.sonne?.stufe] >= f.sonne)) return false;
     return true;
@@ -856,10 +865,10 @@ class LanglaufKarteCard extends HTMLElement {
     if (w.lp && this._loipen[w.lp]) return this._loipeSichtbar(this._loipen[w.lp]);
     if (this._suche) return false;
     const g = w.gb ? this._daten.gebiete[w.gb] : null;
-    if (!g) return !f.fav && !f.maxKm && f.status.includes("unbekannt");
+    if (!g) return !f.fav && !f.maxFahrt && f.status.includes("unbekannt");
     if (!f.status.includes(gruppe(g.status))) return false;
     if (f.fav && !g.favorit) return false;
-    if (f.maxKm && (g.entfernung_km == null || g.entfernung_km > f.maxKm)) return false;
+    if (f.maxFahrt && !(fahrMin(g) <= f.maxFahrt)) return false;
     return true;
   }
 
@@ -881,7 +890,7 @@ class LanglaufKarteCard extends HTMLElement {
       `<span class="chip ${f.fav ? "an" : ""}" data-fav="1">★ Favoriten</span>
        <span class="chip ${f.nurSkating ? "an" : ""}" data-skating="1">Nur Skating</span>
        <select id="maxkm" title="Luftlinie ab Zuhause">
-         ${[0, 15, 25, 40, 60, 80].map((v) => `<option value="${v}" ${f.maxKm === v ? "selected" : ""}>${v ? `≤ ${v} km Luftlinie` : "Alle Entfernungen"}</option>`).join("")}
+         ${[0, 20, 30, 45, 60, 90].map((v) => `<option value="${v}" ${(f.maxFahrt || 0) === v ? "selected" : ""}>${v ? `🚗 ≤ ${v} min` : "Alle Entfernungen"}</option>`).join("")}
        </select>
        <select id="maxprofil" title="Geländeprofil aus Höhendaten (nur Loipen mit bekanntem Verlauf)">
          ${[[0, "Alle Profile"], [1, "⛰ nur flach"], [2, "⛰ bis wellig"], [3, "⛰ bis hügelig"]].map(([v, t]) => `<option value="${v}" ${(f.maxProfil || 0) === v ? "selected" : ""}>${t}</option>`).join("")}
@@ -909,7 +918,7 @@ class LanglaufKarteCard extends HTMLElement {
       this._filterGeaendert();
     });
     el.querySelector("#maxkm").addEventListener("change", (e) => {
-      f.maxKm = Number(e.target.value);
+      f.maxFahrt = Number(e.target.value);
       this._filterGeaendert();
     });
     el.querySelector("#sonne").addEventListener("change", (e) => {
@@ -1050,7 +1059,7 @@ class LanglaufKarteCard extends HTMLElement {
       if (!this._loipeSichtbar(l)) continue;
       (nachGebiet[l.gebiet] = nachGebiet[l.gebiet] || []).push(l);
     }
-    const sortL = (a, b) => RANG[a.status] - RANG[b.status] || (a.entfernung_km ?? 999) - (b.entfernung_km ?? 999);
+    const sortL = (a, b) => RANG[a.status] - RANG[b.status] || (fahrMin(a) ?? 999) - (fahrMin(b) ?? 999);
     const gebiete = Object.entries(nachGebiet)
       .map(([k, liste]) => [k, liste.sort(sortL)])
       .sort(([ka, a], [kb, b]) => {
@@ -1111,7 +1120,7 @@ class LanglaufKarteCard extends HTMLElement {
                 <div class="name">${esc(l.titel)}</div>
                 <div class="klein">${hatSk(l) ? `Skating ${kmL(l.skating_km)}` : "nur klassisch"}${hatKl(l) ? ` · Klassisch ${kmL(l.klassisch_km)}` : ""}${l.schwierigkeit ? ` · ${esc(l.schwierigkeit)}` : ""}${l.hoehe?.stufe ? ` · ${profilText(l.hoehe)}` : ""}${l.sonne?.stufe ? ` · ${sonneText(l.sonne)}` : ""}</div>
                 ${l.gelaufen_von?.length ? `<div class="klein">👣 gelaufen: ${esc(l.gelaufen_von.join(", "))}</div>` : ""}
-                <div class="klein">${l.entfernung_km != null ? `${Math.round(l.entfernung_km)} km Luftlinie · ` : ""}<span title="${esc(l.genau_text)}">${GENAU_SYMBOL[l.genau] || ""} ${l.genau === "ortsmitte" ? "Start ungefähr (Ortsmitte)" : l.genau === "ortsteil" ? "Start ungefähr (Ortsteil)" : "Start bekannt"}</span></div>
+                <div class="klein">${fahrText(l)}${fahrText(l) ? " · " : ""}<span title="${esc(l.genau_text)}">${GENAU_SYMBOL[l.genau] || ""} ${l.genau === "ortsmitte" ? "Start ungefähr (Ortsmitte)" : l.genau === "ortsteil" ? "Start ungefähr (Ortsteil)" : "Start bekannt"}</span></div>
               </div>
               <span class="badge" style="background:${FARBE[l.status]};opacity:${l.vertrauen >= 0.7 ? 1 : 0.7}" title="Vertrauen ${prozent(l.vertrauen)}">${l.widerspruch?.length ? "⚠️ " : ""}${esc(l.status_text)}</span>
             </div>`
@@ -1224,7 +1233,7 @@ class LanglaufKarteCard extends HTMLElement {
         <b>Starthöhe</b><span>${l.starthoehe_m != null ? `${l.starthoehe_m} m` : "–"}${eig(l, "starthoehe")}</span>
         <b>Startpunkt</b><span>${esc(l.startpunkt || "–")}${eig(l, "startpunkt")}</span>
         <b>Verortung</b><span>${GENAU_SYMBOL[l.genau] || ""} ${esc(l.genau_text)}${l.verortung_quelle ? `<div class="klein">${esc(l.verortung_quelle)}</div>` : ""}</span>
-        <b>Entfernung</b><span>${l.entfernung_km != null ? `${Math.round(l.entfernung_km)} km Luftlinie` : "–"}</span>
+        <b>Anfahrt ab Zuhause</b><span>${l.fahrzeit_min != null ? `🚗 ${l.fahrzeit_min} min · ${String(l.fahr_km).replace(".", ",")} km` : "–"}${l.entfernung_km != null ? `<div class="klein">${Math.round(l.entfernung_km)} km Luftlinie</div>` : ""}</span>
         <b>Strecke</b><span>${l.eigene_spur ? `✅ Eigene Spur, gilt als Loipe (${String(l.eigene_spur.km).replace(".", ",")} km)` : l.osm_abschnitte || (this._geometrie?.wege || []).some((w) => w.lp === l.id) ? `Verlauf auf der Karte gelb markiert${l.verlauf_bestaetigt ? " (OpenStreetMap-Loipe, von dir bestätigt)" : l.osm_ueber_lage ? " (OpenStreetMap-Loipe, über die Lage am Startpunkt zugeordnet)" : ""}` : "noch kein Verlauf zugeordnet"}</span>
         <b>Vertrauen</b><span>${prozent(l.vertrauen)}${l.entscheidende_quelle ? ` · entscheidend: ${esc(this._daten.quellen_namen?.[l.entscheidende_quelle] || l.entscheidende_quelle)}` : ""}</span>
         ${l.zuletzt_gespurt ? `<b>Zuletzt gespurt</b><span>${esc(datumText(l.zuletzt_gespurt).split(",")[0])} (laut Betreiber)</span>` : ""}

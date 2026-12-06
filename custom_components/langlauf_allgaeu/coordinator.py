@@ -42,6 +42,7 @@ from .quellen import allgaeu_de as ad
 from .quellen import allgaeu_touren as at
 from .quellen import outdooractive_text as oat
 from .quellen import intervals as iv
+from .quellen import fahrzeit as fz
 from .quellen import intermaps as im
 from .quellen import wetter as wt
 from .quellen import loipen_allgaeu as la
@@ -872,6 +873,49 @@ class LanglaufCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 self._melden()
         finally:
             self._gpx_laeuft = False
+
+    async def async_fahrzeiten(self) -> None:
+        """Autofahrzeit ab Zuhause zu jedem Startpunkt (neu nur bei geändertem Start oder nach 180 Tagen)."""
+        if not getattr(self, "auswertung", None):
+            self._auswerten()
+        heim = (self.hass.config.latitude, self.hass.config.longitude)
+        ablage = self.daten.setdefault("fahrzeiten", {})
+        jetzt = dt_util.utcnow()
+        offen = []
+        for lid, l in self.auswertung["loipen"].items():
+            if l.get("lat") is None:
+                continue
+            k = f"{l['lat']:.3f},{l['lon']:.3f}|{heim[0]:.3f},{heim[1]:.3f}"
+            alt = ablage.get(lid)
+            if alt and alt.get("k") == k and (jetzt - dt_util.parse_datetime(alt["stand"])).days < 180:
+                continue
+            offen.append((lid, k, (l["lat"], l["lon"])))
+        if not offen:
+            return
+        q = self.daten["quellen"].setdefault("fahrzeit", {})
+        q["letzter_versuch"] = jetzt.isoformat()
+        for i in range(0, len(offen), fz.PAKET):
+            paket = offen[i:i + fz.PAKET]
+            url, params = fz.anfrage(heim, [z for _, _, z in paket])
+            try:
+                if i:
+                    await asyncio.sleep(3)
+                async with self._session.get(url, params=params, headers={"User-Agent": USER_AGENT},
+                                             timeout=aiohttp.ClientTimeout(total=60)) as antwort:
+                    if antwort.status != 200:
+                        raise ValueError(f"HTTP {antwort.status}")
+                    werte = fz.auswerten(await antwort.json(content_type=None), len(paket))
+                for (lid, k, _), (minuten, km) in zip(paket, werte):
+                    ablage[lid] = {"k": k, "stand": jetzt.isoformat(), "min": minuten, "km": km}
+                q["fehler"] = None
+            except Exception as err:  # noqa: BLE001
+                _LOGGER.warning("Fahrzeiten nicht abrufbar: %s", err)
+                q["fehler"] = str(err)[:200]
+                break
+        q["letzter_erfolg"] = jetzt.isoformat() if not q.get("fehler") else q.get("letzter_erfolg")
+        await self._store.async_save(self.daten)
+        self._auswerten()
+        self._melden()
 
     async def async_oa_texte(self) -> None:
         """Texte der von Hand zugeordneten Outdooractive-Touren holen (alle 90 Tage, 5 s Pause)."""
@@ -1968,6 +2012,8 @@ class LanglaufCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 if l.get("lat") is not None
                 else None,
                 "favorit": l["id"] in self.daten["favoriten"],
+                "fahrzeit_min": (self.daten.get("fahrzeiten", {}).get(l["id"]) or {}).get("min"),
+                "fahr_km": (self.daten.get("fahrzeiten", {}).get(l["id"]) or {}).get("km"),
             }
 
         gebiete_aus: dict[str, dict] = {}
@@ -2090,6 +2136,7 @@ class LanglaufCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             "wetter_stand": (self.daten.get("wetter") or {}).get("abgerufen_am"),
             "wetter_namensnennung": wt.NAMENSNENNUNG,
             "hoehen_namensnennung": hh.NAMENSNENNUNG,
+            "fahrzeit_namensnennung": fz.NAMENSNENNUNG,
         }
 
     def geometrie_daten(self) -> list[dict]:
