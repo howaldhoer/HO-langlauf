@@ -20,7 +20,7 @@ from homeassistant.helpers.update_coordinator import DataUpdateCoordinator
 from homeassistant.util import dt as dt_util
 from pathlib import Path
 
-from . import bewertung, empfehlung, geo, hoehe as hh, sonne as so, spur as sp, tagebuch as tb, zusammenfuehrung as zf
+from . import bewertung, empfehlung, geo, hoehe as hh, praktisch as pk, sonne as so, spur as sp, tagebuch as tb, zusammenfuehrung as zf
 from .const import (
     BBOX,
     DOMAIN,
@@ -135,7 +135,7 @@ class LanglaufCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             if "c" in e:  # altes Format: eine Spur -> Versionsliste
                 self.spuren["loipen"][lid] = {"versionen": [e]}
         self.korrekturen = await self.hass.async_add_executor_job(self._korrekturen_lesen)
-        self.eigene_loipen, self.zuordnung_korrekturen, self.webcams, self.oa_zuordnung = await self.hass.async_add_executor_job(
+        self.eigene_loipen, self.zuordnung_korrekturen, self.webcams, self.oa_zuordnung, self.praktisch = await self.hass.async_add_executor_job(
             self._eigene_lesen
         )
         await self._verorten()
@@ -1543,16 +1543,16 @@ class LanglaufCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             q["fehler"] = str(err)
 
     @staticmethod
-    def _eigene_lesen() -> tuple[dict, dict, dict, dict]:
+    def _eigene_lesen() -> tuple[dict, dict, dict, dict, dict]:
         basis = Path(__file__).parent / "daten"
         ergebnis = []
-        for datei in ("eigene_loipen.json", "zuordnung.json", "webcams.json", "outdooractive.json"):
+        for datei in ("eigene_loipen.json", "zuordnung.json", "webcams.json", "outdooractive.json", "praktisch.json"):
             try:
                 roh = json.loads((basis / datei).read_text(encoding="utf-8"))
             except (OSError, ValueError):
                 roh = {}
             ergebnis.append({k: v for k, v in roh.items() if not k.startswith("_")})
-        return ergebnis[0], ergebnis[1], ergebnis[2], ergebnis[3]
+        return ergebnis[0], ergebnis[1], ergebnis[2], ergebnis[3], ergebnis[4]
 
     # ------------------------------------------------------------ Auswertung
     def _alle_loipen(self) -> list[dict]:
@@ -1950,6 +1950,11 @@ class LanglaufCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                                   verortung_quelle="Startpunkt der Tour auf allgaeu.de")
 
         nach_id = {l["id"]: l for l in alle + neue}
+        # Parkgebühr laut allgaeu.de an die zugeordnete Loipe hängen
+        for q in (self.daten.get("quell_daten", {}).get("allgaeu_de", {}) or {}).get("loipen", []):
+            ziel = nach_id.get(getattr(self, "_allgaeu_ziel", {}).get(q["id"]))
+            if ziel is not None and q.get("parkgebuehr") is not None:
+                ziel["parkgebuehr"] = q["parkgebuehr"]
         for lid, z in (getattr(self, "oa_zuordnung", {}) or {}).items():
             ziel_l = nach_id.get(lid)
             if ziel_l is None:
@@ -2120,6 +2125,7 @@ class LanglaufCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 "klassisch_km_gespurt": st.get("klassisch_km_gespurt"),
                 "wetter": (self.daten.get("wetter") or {}).get("gebiete", {}).get(key),
                 "webcams": getattr(self, "webcams", {}).get(key, []),
+                "praktisch": pk.fuer_gebiet(g, (getattr(self, "praktisch", {}) or {}).get(key)),
             }
         hoehen = self.loipen_hoehen()
         return {

@@ -1,0 +1,22 @@
+{
+ "_hinweis": "Geprüfte praktische Infos je Gebiet (Stand 07.12.2026). Alle übrigen Gebiete: Sätze aus der Gebietsbeschreibung von loipen-allgaeu.de; ohne Angabe gilt: keine Gebühr bekannt.",
+ "tannheimer_tal": {
+  "gebuehr": "Neu ab Winter 2026/27: Loipenticket 10 € pro Tag, Saisonkarte 120 €. Mit der Tannheimer Tal Gästekarte kostenlos, unter 16 Jahren frei. Tickets online, an den Liftkassen und in den TVB-Infobüros.",
+  "kostenlos": false,
+  "quelle": "Tourismusverband Tannheimer Tal",
+  "url": "https://www.tannheimertal.com/de/service/faqs/skilanglauf"
+ },
+ "kleinwalsertal": {
+  "gebuehr": "Loipengebühr 5 € pro Tag; mit Gästekarte Kleinwalsertal kostenlos. Oberstdorfer Übernachtungsgäste laufen im Kleinwalsertal ebenfalls kostenlos.",
+  "kostenlos": false,
+  "parken": "Parkplätze an den Loipeneinstiegen sind kostenpflichtig; alle Loipen sind mit dem Walserbus erreichbar.",
+  "quelle": "snow-online.de / Oberstdorf Tourismus",
+  "url": "https://www.oberstdorf.de/winter/langlaufen/"
+ },
+ "oberstdorf": {
+  "gebuehr": "Die Loipennutzung in Oberstdorf ist kostenlos.",
+  "kostenlos": true,
+  "quelle": "Oberstdorf Tourismus",
+  "url": "https://www.oberstdorf.de/winter/langlaufen/"
+ }
+}

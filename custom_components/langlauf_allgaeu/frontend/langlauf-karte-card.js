@@ -158,6 +158,13 @@ function fahrText(l) {
   if (l.fahrzeit_min != null) return `🚗 ${l.fahrzeit_min} min`;
   return l.entfernung_km != null ? `${Math.round(l.entfernung_km)} km Luftlinie` : "";
 }
+function gebuehrPflichtig(g) {
+  const p = g?.praktisch;
+  if (!p) return false;
+  if (p.kostenlos === false) return true;
+  if (p.kostenlos === true) return false;
+  return !!p.gebuehr && /€|euro|gebühr|gebuehr|ticket/i.test(p.gebuehr) && !/kostenlos|kostenfrei|gratis|freiwillig/i.test(p.gebuehr);
+}
 function eig(l, ...felder) {
   return felder.some((f) => (l.eigene_felder || []).includes(f)) ? ` <span class="klein" title="Aus deinen eigenen Angaben bzw. deiner GPX-Spur">· eigene Daten</span>` : "";
 }
@@ -663,6 +670,25 @@ class LanglaufKarteCard extends HTMLElement {
   }
 
   // ------------------------------------------------------------ eigene Spur
+  _praktischBlock(l, g) {
+    const p = g?.praktisch || {};
+    const q = l?.info_quelle;
+    const kostet = gebuehrPflichtig(g);
+    const park = [];
+    if (l?.parkgebuehr === true) park.push("gebührenpflichtig (laut allgaeu.de)");
+    if (l?.parkgebuehr === false) park.push("kostenlos (laut allgaeu.de)");
+    if (q?.parken) park.push(q.parken);
+    if (p.parken) park.push(p.parken);
+    return `<div style="margin:10px 0">
+      <h3 style="font-size:.95em;margin:0 0 4px">Praktisches</h3>
+      <div class="raster" style="margin:0">
+        <b>💶 Loipengebühr</b><span>${p.gebuehr ? `${kostet ? "⚠️ " : ""}${esc(p.gebuehr)}${p.gebuehr_quelle ? `<div class="klein">Quelle: ${p.gebuehr_url ? `<a href="${esc(p.gebuehr_url)}" target="_blank" rel="noopener noreferrer">${esc(p.gebuehr_quelle)}</a>` : esc(p.gebuehr_quelle)}</div>` : ""}` : `keine Gebühr bekannt <span class="klein">(die meisten Allgäuer Loipen sind frei)</span>`}</span>
+        <b>🅿️ Parken</b><span>${park.length ? esc([...new Set(park)].join(" · ")) : "–"}</span>
+        <b>🏷️ Wellpass</b><span>${p.wellpass === true ? `✅ Partner${p.wellpass_hinweis ? ` – ${esc(p.wellpass_hinweis)}` : ""}` : `nicht als Partner bekannt`}</span>
+      </div>
+    </div>`;
+  }
+
   _infoBlock(l) {
     const q = l.info_quelle;
     const namen = [l.titel, l.name, l.kurzname, q?.tour].map((x) => suchText(x).trim());
@@ -1120,6 +1146,7 @@ class LanglaufKarteCard extends HTMLElement {
                 <div class="name">${esc(l.titel)}</div>
                 <div class="klein">${hatSk(l) ? `Skating ${kmL(l.skating_km)}` : "nur klassisch"}${hatKl(l) ? ` · Klassisch ${kmL(l.klassisch_km)}` : ""}${l.schwierigkeit ? ` · ${esc(l.schwierigkeit)}` : ""}${l.hoehe?.stufe ? ` · ${profilText(l.hoehe)}` : ""}${l.sonne?.stufe ? ` · ${sonneText(l.sonne)}` : ""}</div>
                 ${l.gelaufen_von?.length ? `<div class="klein">👣 gelaufen: ${esc(l.gelaufen_von.join(", "))}</div>` : ""}
+                ${gebuehrPflichtig(this._daten.gebiete[l.gebiet]) ? `<div class="klein">💶 Loipengebühr</div>` : ""}
                 <div class="klein">${fahrText(l)}${fahrText(l) ? " · " : ""}<span title="${esc(l.genau_text)}">${GENAU_SYMBOL[l.genau] || ""} ${l.genau === "ortsmitte" ? "Start ungefähr (Ortsmitte)" : l.genau === "ortsteil" ? "Start ungefähr (Ortsteil)" : "Start bekannt"}</span></div>
               </div>
               <span class="badge" style="background:${FARBE[l.status]};opacity:${l.vertrauen >= 0.7 ? 1 : 0.7}" title="Vertrauen ${prozent(l.vertrauen)}">${l.widerspruch?.length ? "⚠️ " : ""}${esc(l.status_text)}</span>
@@ -1241,6 +1268,7 @@ class LanglaufKarteCard extends HTMLElement {
         ${loipenLinks(l, this._daten?.gebiete?.[l.gebiet]).length ? `<b>Links</b><span>${loipenLinks(l, this._daten?.gebiete?.[l.gebiet]).map((x) => `<a href="${esc(x.url)}" target="_blank" rel="noopener noreferrer">${esc(x.text)}</a>`).join(" · ")}</span>` : ""}
       </div>
       ${this._infoBlock(l)}
+      ${this._praktischBlock(l, g)}
       ${this._spurBlock(l)}
       ${l.widerspruch?.length ? `<div class="warn">⚠️ Widersprüchliche Meldungen (${esc(l.widerspruch.map((q) => this._daten.quellen_namen?.[q] || q).join(", "))}) – Angaben unsicher.</div>` : ""}
       ${(l.meldungen || []).length ? `<h3 style="font-size:.95em;margin:12px 0 0">Meldungen aller Quellen</h3>
@@ -1302,6 +1330,7 @@ class LanglaufKarteCard extends HTMLElement {
       <h2><span class="stern ${g.favorit ? "an" : ""}" id="stern">${g.favorit ? "★" : "☆"}</span>${esc(g.name)}</h2>
       <span class="badge" style="background:${FARBE[g.status]}">${esc(g.status_text)}</span>
       ${this._gebietBlock(g)}
+      ${this._praktischBlock(null, g)}
       ${this._wetterBlock(g)}
       ${g.beschreibung ? `<div class="klein" style="margin:6px 0">${esc(g.beschreibung)}</div>` : ""}
       <table><tr><th>Loipe</th><th>Skating</th><th>Klassisch</th><th>Start</th></tr>
