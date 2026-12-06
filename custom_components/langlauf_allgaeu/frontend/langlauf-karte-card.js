@@ -1021,7 +1021,7 @@ class LanglaufKarteCard extends HTMLElement {
         map.addSource("dem3d", dem);
         const vor = map.getStyle().layers.find((l) => l.type === "line" || l.type === "symbol")?.id;
         map.addLayer({ id: "relief", type: "hillshade", source: "dem", paint: {
-          "hillshade-shadow-color": "#5f7186", "hillshade-highlight-color": "#ffffff", "hillshade-accent-color": "#8fa3b8", "hillshade-exaggeration": 0.6 } }, vor);
+          "hillshade-shadow-color": "#5f7186", "hillshade-highlight-color": "#ffffff", "hillshade-accent-color": "#8fa3b8", "hillshade-exaggeration": 0.75 } }, vor);
         map.setTerrain({ source: "dem3d", exaggeration: 1.4 });
         if (map.setSky) map.setSky({ "sky-color": "#bcd7ee", "horizon-color": "#ffffff", "fog-color": "#ffffff", "sky-horizon-blend": 0.6, "horizon-fog-blend": 0.7, "fog-ground-blend": 0.5 });
         const leer = { type: "FeatureCollection", features: [] };
@@ -1039,6 +1039,7 @@ class LanglaufKarteCard extends HTMLElement {
           map.on("mouseenter", ebene, () => (map.getCanvas().style.cursor = "pointer"));
           map.on("mouseleave", ebene, () => (map.getCanvas().style.cursor = ""));
         }
+        this._root.querySelectorAll("#karte3d .maplibregl-compact-show").forEach((e) => e.classList.remove("maplibregl-compact-show"));
         this._3d.bereit = true;
         this._dreiDDaten();
         if (this._ansicht?.art === "loipe") this._dreiDHervor(this._ansicht.id, false);
