@@ -79,6 +79,67 @@ const QUELLE_LINIE = { eigene: "Eigene Spur", loipenportal: "Loipenportal", allg
 const gespurtSymbol = (v, frische) =>
   frische === "veraltet" || frische === "keine" ? "❔" : v === true ? "✅" : v === false ? "❌" : "❔";
 
+// ---------------------------------------------------------------- Grundkarten
+const LEER = "data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7";
+function kachelMitte(c) {
+  const n = 2 ** c.z;
+  return [(Math.atan(Math.sinh(Math.PI * (1 - (2 * (c.y + 0.5)) / n))) * 180) / Math.PI, ((c.x + 0.5) / n) * 360 - 180];
+}
+function grundkarten(L) {
+  const osm = L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
+    maxZoom: 19,
+    referrerPolicy: "strict-origin-when-cross-origin",
+    attribution: '&copy; <a href="https://www.openstreetmap.org/copyright" target="_blank">OpenStreetMap</a>-Mitwirkende',
+  });
+  const topo = L.tileLayer("https://{s}.tile.opentopomap.org/{z}/{x}/{y}.png", {
+    maxZoom: 17,
+    subdomains: "abc",
+    attribution: 'Karte: &copy; <a href="https://opentopomap.org" target="_blank">OpenTopoMap</a> (CC-BY-SA), Daten &copy; OpenStreetMap-Mitwirkende, SRTM',
+  });
+  // Luftbild: Sentinel-2 als Grundlage, darüber Österreich (basemap.at) und Bayern (LDBV DOP20)
+  const sentinel = L.tileLayer("https://tiles.maps.eox.at/wmts/1.0.0/s2cloudless-2024_3857/default/g/{z}/{y}/{x}.jpg", {
+    maxZoom: 19,
+    maxNativeZoom: 15,
+    attribution: '<a href="https://s2maps.eu" target="_blank">Sentinel-2 cloudless</a> by EOX IT Services GmbH (Contains modified Copernicus Sentinel data 2024)',
+  });
+  const OrthoAT = L.TileLayer.extend({
+    getTileUrl(c) {
+      const [lat, lon] = kachelMitte(c);
+      // nicht über Baden-Württemberg (dort liefert basemap.at nur Platzhalter)
+      if (lat > 47.6 && lon < 10.25) return LEER;
+      return L.TileLayer.prototype.getTileUrl.call(this, c);
+    },
+  });
+  const oesterreich = new OrthoAT("https://mapsneu.wien.gv.at/basemap/bmaporthofoto30cm/normal/google3857/{z}/{y}/{x}.jpeg", {
+    maxZoom: 19,
+    minZoom: 10,
+    bounds: [[46.3, 9.5], [49.1, 17.2]],
+    attribution: 'Luftbild Österreich: <a href="https://basemap.at" target="_blank">basemap.at</a>',
+  });
+  const bayern = L.tileLayer.wms("https://geoservices.bayern.de/od/wms/dop/v1/dop20", {
+    layers: "by_dop20c",
+    format: "image/png",
+    transparent: true,
+    minZoom: 12,
+    maxZoom: 19,
+    attribution: 'Luftbild Bayern: <a href="https://www.geodaten.bayern.de" target="_blank">Bayerische Vermessungsverwaltung</a> (CC BY 4.0)',
+  });
+  const luftbild = L.layerGroup([sentinel, oesterreich, bayern]);
+  return { Luftbild: luftbild, Karte: osm, "Topo-Karte": topo };
+}
+function pistenEbene(L) {
+  return L.tileLayer("https://tiles.opensnowmap.org/pistes/{z}/{x}/{y}.png", {
+    maxZoom: 18,
+    attribution: 'Pisten: <a href="https://www.opensnowmap.org" target="_blank">OpenSnowMap</a> (CC-BY-SA)',
+  });
+}
+function suchText(s) {
+  return String(s || "")
+    .toLowerCase()
+    .replace(/ä/g, "ae").replace(/ö/g, "oe").replace(/ü/g, "ue").replace(/ß/g, "ss")
+    .replace(/[^a-z0-9]+/g, " ");
+}
+
 const PROFIL = { flach: ["🟢", "flach"], wellig: ["🟡", "wellig"], "hügelig": ["🟠", "hügelig"], anspruchsvoll: ["🔴", "anspruchsvoll"] };
 const PROFIL_RANG = { flach: 1, wellig: 2, "hügelig": 3, anspruchsvoll: 4 };
 const SONNE = { sonnig: "☀️", "teils sonnig": "⛅", schattig: "🌑" };
@@ -190,6 +251,7 @@ class LanglaufKarteCard extends HTMLElement {
         <div class="kopf">
           <span class="titel">⛷️ Langlauf Allgäu</span>
           <span class="stand" id="stand">lädt …</span>
+          <input type="search" id="suche" placeholder="🔍 Suche: Loipe, Ort, Gebiet …" style="flex:1;min-width:160px;max-width:320px;padding:5px 8px;border:1px solid var(--divider-color);border-radius:14px;background:var(--card-background-color);color:var(--primary-text-color)">
           <button class="knopf" id="aktualisieren" title="Loipenstatus jetzt abrufen">⟳ Abrufen</button>
         </div>
         <div class="kopf" id="filter"></div>
@@ -200,6 +262,12 @@ class LanglaufKarteCard extends HTMLElement {
       </ha-card>`;
     this._root = root;
     root.getElementById("aktualisieren").addEventListener("click", () => this._abrufen());
+    this._suche = "";
+    this._ortSuche = "";
+    root.getElementById("suche").addEventListener("input", (e) => {
+      clearTimeout(this._sucheTimer);
+      this._sucheTimer = setTimeout(() => this._sucheGeaendert(e.target.value), 180);
+    });
     this._filterZeichnen();
     try {
       this._L = await ladeLeaflet();
@@ -220,12 +288,25 @@ class LanglaufKarteCard extends HTMLElement {
     this._karte.createPane("loipenpunkte").style.zIndex = 650;
     this._linienRenderer = L.canvas({ padding: 0.3, tolerance: 4 });
     this._punktRenderer = L.svg({ pane: "loipenpunkte" });
-    L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
-      maxZoom: 18,
-      referrerPolicy: "strict-origin-when-cross-origin",
-      attribution:
-        '&copy; <a href="https://www.openstreetmap.org/copyright" target="_blank">OpenStreetMap</a>-Mitwirkende · Status: loipen-allgaeu.de, allgaeu.de, Loipenportal, Hörnerdörfer · Strecken teils: allgaeu.de, Loipenportal, <a href="https://www.outdooractive.com/" target="_blank">Outdooractive</a>',
-    }).addTo(this._karte);
+    this._grundkarten = grundkarten(L);
+    let basis = "Luftbild";
+    try {
+      basis = localStorage.getItem("langlauf_karte_basis") || basis;
+    } catch (e) {
+      /* egal */
+    }
+    (this._grundkarten[basis] || this._grundkarten.Luftbild).addTo(this._karte);
+    this._karte.attributionControl.addAttribution(
+      "Status: loipen-allgaeu.de, allgaeu.de, Loipenportal, Hörnerdörfer · Strecken teils: allgaeu.de, Loipenportal, <a href=\"https://www.outdooractive.com/\" target=\"_blank\">Outdooractive</a>"
+    );
+    L.control.layers(this._grundkarten, { "Pisten & Loipen (OpenSnowMap)": pistenEbene(L) }, { position: "topright", collapsed: true }).addTo(this._karte);
+    this._karte.on("baselayerchange", (e) => {
+      try {
+        localStorage.setItem("langlauf_karte_basis", e.name);
+      } catch (err) {
+        /* egal */
+      }
+    });
     this._wegeEbene = L.layerGroup().addTo(this._karte);
     this._punktEbene = L.layerGroup().addTo(this._karte);
     this._hervorEbene = L.layerGroup().addTo(this._karte);
@@ -453,13 +534,30 @@ class LanglaufKarteCard extends HTMLElement {
   }
 
   // ------------------------------------------------------------------ Filter
+  _sucheGeaendert(text) {
+    this._suche = suchText(text).trim();
+    if (!this._daten || !this._karte) return;
+    if (this._suche) this._ansicht = { art: "liste" };
+    this._zeichnen();
+    if (this._suche.length >= 3) {
+      const pkte = (this._daten.loipen || []).filter((l) => this._loipeSichtbar(l) && l.lat != null).map((l) => [l.lat, l.lon]);
+      if (pkte.length) this._karte.fitBounds(pkte, { maxZoom: 13, padding: [40, 40] });
+    }
+  }
+  _passtSuche(l) {
+    if (!this._suche) return true;
+    const g = this._daten.gebiete[l.gebiet];
+    const text = suchText([l.titel, l.name, l.kurzname, l.ort, l.startpunkt, g?.name].join(" "));
+    return this._suche.split(" ").every((w) => text.includes(w));
+  }
   _zuPruefen(l) {
     return !!(l.verlauf_vorschlag && !this._hatVerlauf(l));
   }
   _loipeSichtbar(l) {
     const f = this._filter;
     // „Zu prüfen“: nur Loipen mit offenem Verlauf-Vorschlag, alle übrigen Filter ruhen
-    if (f.pruefen) return this._zuPruefen(l);
+    if (f.pruefen) return this._zuPruefen(l) && this._passtSuche(l);
+    if (!this._passtSuche(l)) return false;
     const g = this._daten.gebiete[l.gebiet];
     if (!f.status.includes(gruppe(l.status))) return false;
     if (f.fav && !l.favorit && !g?.favorit) return false;
@@ -474,6 +572,7 @@ class LanglaufKarteCard extends HTMLElement {
     if (f.pruefen) return false;
     if (f.nurSkating && !(w.g || "").includes("skating")) return false;
     if (w.lp && this._loipen[w.lp]) return this._loipeSichtbar(this._loipen[w.lp]);
+    if (this._suche) return false;
     const g = w.gb ? this._daten.gebiete[w.gb] : null;
     if (!g) return !f.fav && !f.maxKm && f.status.includes("unbekannt");
     if (!f.status.includes(gruppe(g.status))) return false;
@@ -676,8 +775,22 @@ class LanglaufKarteCard extends HTMLElement {
         return fa - fb || sortL(a[0], b[0]);
       });
     const el = this._root.getElementById("seite");
-    if (!gebiete.length) {
-      el.innerHTML = `<div class="leer">Keine Loipen für diese Filter.</div>`;
+    const ortFeld = `<input type="search" id="ortsuche" value="${esc(this._ortSuche)}" placeholder="Orte filtern …" style="width:100%;box-sizing:border-box;margin:2px 0 8px;padding:5px 8px;border:1px solid var(--divider-color);border-radius:14px;background:var(--card-background-color);color:var(--primary-text-color)">`;
+    const ortFilter = suchText(this._ortSuche).trim();
+    const gefiltert = ortFilter ? gebiete.filter(([gk]) => suchText(this._daten.gebiete[gk]?.name).includes(ortFilter)) : gebiete;
+    const ortVerdrahten = () => {
+      const f = el.querySelector("#ortsuche");
+      f.addEventListener("input", () => {
+        this._ortSuche = f.value;
+        this._zeigeListe();
+        const neu = this._root.getElementById("ortsuche");
+        neu.focus();
+        neu.setSelectionRange(neu.value.length, neu.value.length);
+      });
+    };
+    if (!gefiltert.length) {
+      el.innerHTML = ortFeld + `<div class="leer">${gebiete.length ? "Kein Ort passt zur Ortssuche." : "Keine Loipen für diese Filter."}</div>`;
+      ortVerdrahten();
       return;
     }
     // „Heute empfohlen“: beste Loipen (nur mit Punktzahl ≥ 30), unabhängig vom Gebiet
@@ -694,10 +807,10 @@ class LanglaufKarteCard extends HTMLElement {
                 <div class="klein">${esc(l.empfehlung.gruende.slice(0, 3).join(" · "))}</div></div></div>`).join("")
           : `<div class="klein" style="margin-top:4px">Gerade keine Loipe mit aktueller Skating-Meldung und guten Bedingungen. Sobald gespurt gemeldet wird, steht sie hier.</div>`}
       </div>`;
-    el.innerHTML = heute + gebiete
+    el.innerHTML = (this._suche || ortFilter ? "" : heute) + ortFeld + gefiltert
       .map(([gk, liste]) => {
         const g = this._daten.gebiete[gk];
-        const offen = this._offen.has(gk);
+        const offen = this._offen.has(gk) || !!this._suche; // bei Suche alle Treffer aufgeklappt
         const skating = liste.filter((l) => l.status === "skating_gespurt").length;
         return `<div class="gebiet" data-gebiet="${esc(gk)}">
             <span class="pfeil">${offen ? "▼" : "▶"}</span>
@@ -722,11 +835,14 @@ class LanglaufKarteCard extends HTMLElement {
             : "");
       })
       .join("");
+    ortVerdrahten();
     el.querySelectorAll(".gebiet").forEach((z) =>
       z.addEventListener("click", () => {
         const k = z.dataset.gebiet;
-        this._offen.has(k) ? this._offen.delete(k) : this._offen.add(k);
+        const auf = !this._offen.has(k);
+        auf ? this._offen.add(k) : this._offen.delete(k);
         this._zeigeListe();
+        if (auf) this._zoomGebiet(k);
       })
     );
     el.querySelectorAll(".zeile").forEach((z) => z.addEventListener("click", () => this._zeigeLoipe(z.dataset.loipe, true)));
@@ -736,6 +852,20 @@ class LanglaufKarteCard extends HTMLElement {
         this._favorit(s.dataset.stern);
       })
     );
+  }
+
+  _zoomGebiet(gk) {
+    const ids = new Set((this._daten.loipen || []).filter((l) => l.gebiet === gk && this._loipeSichtbar(l)).map((l) => l.id));
+    const pkte = [];
+    for (const id of ids) {
+      const l = this._loipen[id];
+      if (l.lat != null) pkte.push([l.lat, l.lon]);
+    }
+    for (const w of this._geometrie?.wege || []) if (w.lp && ids.has(w.lp)) for (const p of w.c) pkte.push(p);
+    const g = this._daten.gebiete[gk];
+    if (pkte.length > 1) this._karte.fitBounds(pkte, { maxZoom: 14, padding: [30, 30] });
+    else if (pkte.length) this._karte.setView(pkte[0], 14);
+    else if (g?.lat != null) this._karte.setView([g.lat, g.lon], 12);
   }
 
   async _favorit(key) {
