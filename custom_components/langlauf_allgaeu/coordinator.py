@@ -41,6 +41,7 @@ from .const import (
 from .quellen import allgaeu_de as ad
 from .quellen import allgaeu_touren as at
 from .quellen import outdooractive_text as oat
+from .quellen import intervals as iv
 from .quellen import intermaps as im
 from .quellen import wetter as wt
 from .quellen import loipen_allgaeu as la
@@ -1293,7 +1294,66 @@ class LanglaufCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                            "loipe_titel": loipen.get(e["loipe"], {}).get("titel") if e.get("loipe") else None,
                            "saison": tb.saison(e.get("datum"))} for e in eintraege],
             "statistik": tb.statistik(eintraege),
+            "konten": [k["name"] for k in ((getattr(self, "config_entry", None) and self.config_entry.options or {}).get("konten", []))],
+            "sync": self.daten["quellen"].get("uhren"),
         }
+
+    async def async_uhren_sync(self) -> dict:
+        """Langlauf-Aktivitäten aller verbundenen intervals.icu-Konten ins Tagebuch holen."""
+        eintrag = getattr(self, "config_entry", None)
+        konten = (eintrag.options or {}).get("konten", []) if eintrag else []
+        q = self.daten["quellen"].setdefault("uhren", {})
+        if not konten:
+            return {"neu": 0}
+        importiert = self.tagebuch.setdefault("importiert", {})
+        heute = self._jetzt_lokal().date()
+        neu, fehler = 0, []
+        for k in konten:
+            stand = (self.tagebuch.setdefault("sync_stand", {}).get(k["name"]) or k.get("ab") or heute.isoformat())
+            try:
+                ab = min(dt_util.parse_date(stand[:10]) or heute, heute) - timedelta(days=3)
+            except (TypeError, ValueError):
+                ab = heute - timedelta(days=30)
+            auth = aiohttp.BasicAuth("API_KEY", k["api_key"])
+            try:
+                async with self._session.get(iv.liste_url(k.get("athlet")), auth=auth,
+                                             params={"oldest": max(ab.isoformat(), k.get("ab") or "2000-01-01"), "newest": heute.isoformat()},
+                                             timeout=aiohttp.ClientTimeout(total=30)) as antwort:
+                    if antwort.status != 200:
+                        raise ValueError(f"HTTP {antwort.status}")
+                    liste = await antwort.json(content_type=None)
+                for a in liste or []:
+                    schluessel = f"intervals:{a.get('id')}"
+                    if not iv.ist_langlauf(a) or schluessel in importiert:
+                        continue
+                    daten = None
+                    try:
+                        await asyncio.sleep(1)
+                        async with self._session.get(iv.gpx_url(a["id"]), auth=auth, timeout=aiohttp.ClientTimeout(total=60)) as gx:
+                            if gx.status == 200:
+                                daten = await self.hass.async_add_executor_job(tb.auswerten, await gx.text())
+                    except Exception as err:  # noqa: BLE001
+                        _LOGGER.debug("intervals.icu GPX %s: %s", a.get("id"), err)
+                    if not daten:
+                        daten = iv.zusammenfassung(a)
+                    zuo = {"loipe": None, "sicherheit": "unbekannt", "anteil": 0}
+                    if daten["c"]:
+                        linien, starts = self._loipen_linien()
+                        zuo = await self.hass.async_add_executor_job(tb.zuordnen, daten["c"], linien, starts)
+                    r = await self._tagebuch_eintragen(daten, [k["name"]], zuo["loipe"], zuo["sicherheit"], zuo["anteil"],
+                                                       "uhr", a.get("name"))
+                    importiert[schluessel] = True
+                    neu += 1 if r.get("ok") else 0
+                self.tagebuch["sync_stand"][k["name"]] = heute.isoformat()
+            except Exception as err:  # noqa: BLE001
+                fehler.append(f"{k['name']}: {err}")
+                _LOGGER.warning("intervals.icu (%s) nicht abrufbar: %s", k["name"], err)
+        await self._tagebuch_store.async_save(self.tagebuch)
+        q.update(letzter_versuch=dt_util.utcnow().isoformat(), fehler="; ".join(fehler) or None, neu=neu)
+        if not fehler:
+            q["letzter_erfolg"] = q["letzter_versuch"]
+        self._melden()
+        return {"neu": neu, "fehler": fehler}
 
     def tagebuch_spur(self, eid: str) -> list:
         return next((e.get("c") or [] for e in self.tagebuch["eintraege"] if e["id"] == eid), [])

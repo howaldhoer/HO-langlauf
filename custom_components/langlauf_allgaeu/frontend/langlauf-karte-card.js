@@ -525,6 +525,13 @@ class LanglaufKarteCard extends HTMLElement {
           <div style="font-size:1.4em;font-weight:600">${kmT(z.km)}</div>
           <div class="klein">${z.anzahl} Einheiten · ${std(z.minuten)} · ${z.hm} Hm<br>${z.verschiedene_loipen} verschiedene Loipen${z.top?.length ? `<br>Am häufigsten: ${esc(this._loipen[z.top[0][0]]?.titel || z.top[0][0])} (${z.top[0][1]}×)` : ""}</div>
         </div>`).join("") || `<div class="klein">Noch keine Einträge. Lade unten eure GPX-Aufzeichnungen hoch.</div>`}</div>
+      <div style="padding:8px;margin-bottom:8px;border:1px solid var(--divider-color);border-radius:8px">
+        <b>⌚ Uhren</b>
+        ${tb.konten?.length
+          ? `<div class="klein">Verbunden über intervals.icu: ${esc(tb.konten.join(", "))} · nur Langlauf-Aktivitäten, stündlich${tb.sync?.letzter_versuch ? ` · letzter Abgleich ${esc(datumText(tb.sync.letzter_versuch))}` : ""}${tb.sync?.fehler ? `<br>⚠️ ${esc(tb.sync.fehler)}` : ""}</div>
+             <button id="tbsync" style="margin-top:4px">⟳ Jetzt abgleichen</button>`
+          : `<div class="klein">Noch keine Uhr verbunden. Einrichten unter Einstellungen → Geräte & Dienste → Langlauf Allgäu → Konfigurieren → „Konto hinzufügen“ (kostenloses intervals.icu-Konto mit verbundener Suunto- bzw. Garmin-Uhr).</div>`}
+      </div>
       <div style="padding:8px;border:1px solid var(--divider-color);border-radius:8px">
         <b>➕ Aktivität eintragen</b>
         <div class="klein">GPX aus Garmin Connect oder der Suunto-App; mehrere Dateien auf einmal gehen auch. Ändert keine Loipe – zählt nur fürs Tagebuch.</div>
@@ -537,7 +544,7 @@ class LanglaufKarteCard extends HTMLElement {
       <table>${eintraege.map((e) => `<tr class="klick" data-eintrag="${esc(e.id)}">
           <td>${datum(e.datum)}<div class="klein">${esc((e.laeufer || []).join(" & ") || "ohne Namen")}</div></td>
           <td>${kmT(e.km)}<div class="klein">${e.dauer_min != null ? std(e.dauer_min) : ""}${e.hm_auf != null ? ` · ${e.hm_auf} Hm` : ""}</div></td>
-          <td>${SICHER[e.sicherheit] || ""} ${e.loipe_titel ? esc(e.loipe_titel) : `<span class="klein">Loipe unbekannt</span>`}<div class="klein">${esc(e.sicherheit || "")}${e.quelle === "spur" ? " · aus Spur-Upload" : ""}</div></td>
+          <td>${SICHER[e.sicherheit] || ""} ${e.loipe_titel ? esc(e.loipe_titel) : `<span class="klein">Loipe unbekannt</span>`}<div class="klein">${esc(e.sicherheit || "")}${e.quelle === "spur" ? " · aus Spur-Upload" : e.quelle === "uhr" ? " · ⌚ automatisch" : ""}</div></td>
           <td style="white-space:nowrap"><button data-tbedit="${esc(e.id)}" title="Loipe ändern">✏️</button><button data-tbweg="${esc(e.id)}" title="Eintrag löschen">🗑</button></td></tr>
           <tr id="edit-${esc(e.id)}" style="display:none"><td colspan="4"><select data-tbloipe="${esc(e.id)}" style="max-width:100%"><option value="">– keine / unbekannt –</option>${loipenOpt.map((l) => `<option value="${esc(l.id)}" ${l.id === e.loipe ? "selected" : ""}>${esc(l.titel)}</option>`).join("")}</select></td></tr>`).join("")}</table>
       <div class="hinweis">📍 eigene Spur · ✅ sicher erkannt (Großteil der Strecke auf der Loipe) · ❔ vermutlich · ✋ von Hand · Für Kilometer und Stunden zählt jede Aktivität, egal ob eine Loipe erkannt wurde.</div>
@@ -548,6 +555,16 @@ class LanglaufKarteCard extends HTMLElement {
     });
     el.querySelector("#saison")?.addEventListener("change", (ev) => this._zeigeTagebuch(ev.target.value));
     el.querySelector("#tbwahl").addEventListener("click", () => el.querySelector("#tbdatei").click());
+    el.querySelector("#tbsync")?.addEventListener("click", async (ev) => {
+      ev.target.disabled = true;
+      ev.target.textContent = "Gleiche ab …";
+      try {
+        const r = await this._hass.callApi("POST", "langlauf_allgaeu/tagebuch", { aktion: "sync" });
+        alert(r.fehler?.length ? `Fehler: ${r.fehler.join("; ")}` : `${r.neu} neue Langlauf-Aktivität(en) übernommen.`);
+      } finally {
+        this._zeigeTagebuch(s);
+      }
+    });
     el.querySelector("#tbdatei").addEventListener("change", (ev) => this._tbDateien([...ev.target.files]));
     el.querySelectorAll("[data-eintrag]").forEach((z) => z.addEventListener("click", (ev) => {
       if (ev.target.closest("button")) return;

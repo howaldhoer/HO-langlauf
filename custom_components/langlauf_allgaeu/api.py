@@ -125,6 +125,8 @@ class LanglaufTagebuchView(HomeAssistantView):
                     return self.json(await c.async_aktivitaet_vorschau(text, laeufer))
                 return self.json(await c.async_aktivitaet_speichern(text, laeufer, d.get("loipe"), d.get("datei"),
                                                                     "loipe" in d))
+            if aktion == "sync":
+                return self.json(await c.async_uhren_sync())
             if aktion == "aendern":
                 await c.async_eintrag_aendern(str(d.get("id")), d)
                 return self.json({"ok": True})

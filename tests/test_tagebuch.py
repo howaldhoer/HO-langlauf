@@ -39,3 +39,16 @@ def test_dubletten():
     alt = [{"start": "2024-01-09T16:29:45+00:00", "km": 5.03, "laeufer": ["Luca"]}]
     assert tb.doppelt({"start": "2024-01-09T16:30:30+00:00", "km": 5.1, "laeufer": ["Luca"]}, alt)
     assert not tb.doppelt({"start": "2024-01-09T16:30:30+00:00", "km": 5.1, "laeufer": ["Lisa"]}, alt)
+
+
+def test_intervals_filter_und_zusammenfassung():
+    import importlib.util as iu
+    sp_ = iu.spec_from_file_location("iv", BASIS.parent / "custom_components/langlauf_allgaeu/quellen/intervals.py")
+    iv = iu.module_from_spec(sp_)
+    sp_.loader.exec_module(iv)
+    assert iv.ist_langlauf({"type": "NordicSki"}) and not iv.ist_langlauf({"type": "Run"})
+    z = iv.zusammenfassung({"start_date": "2026-12-20T09:15:00Z", "start_date_local": "2026-12-20T10:15:00",
+                            "elapsed_time": 3600, "distance": 15230, "total_elevation_gain": 120.4})
+    assert z["datum"] == "2026-12-20" and z["km"] == 15.23 and z["dauer_min"] == 60 and z["hm_auf"] == 120
+    assert z["start"] == "2026-12-20T09:15:00+00:00" and z["c"] == []
+    assert iv.liste_url("") == "https://intervals.icu/api/v1/athlete/0/activities"

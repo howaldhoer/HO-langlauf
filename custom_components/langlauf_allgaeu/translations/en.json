@@ -51,5 +51,37 @@
         }
       }
     }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Uhren fürs Langlauf-Tagebuch",
+        "description": "Verbundene Konten: {konten}.\n\nLanglauf-Aktivitäten (nur Typ Langlauf) kommen über intervals.icu automatisch ins Tagebuch. Loipen werden dadurch nie verändert.",
+        "menu_options": {
+          "konto_neu": "Konto hinzufügen",
+          "konto_weg": "Konto entfernen"
+        }
+      },
+      "konto_neu": {
+        "title": "intervals.icu-Konto verbinden",
+        "description": "1. Auf intervals.icu (kostenlos) anmelden und dort unter Einstellungen die Uhr verbinden (Suunto bzw. Garmin).\n2. Ganz unten in den Einstellungen unter „Developer Settings“ einen API-Schlüssel erzeugen und hier einfügen.\nDer Schlüssel wird nur in Home Assistant gespeichert.",
+        "data": {
+          "name": "Name (wie im Tagebuch, z. B. Luca)",
+          "api_key": "API-Schlüssel von intervals.icu",
+          "athlet": "Athleten-ID (0 = automatisch)",
+          "ab": "Aktivitäten ab Datum (JJJJ-MM-TT)"
+        }
+      },
+      "konto_weg": {
+        "title": "Konto entfernen",
+        "data": {
+          "name": "Konto"
+        }
+      }
+    },
+    "error": {
+      "ungueltig": "Der Schlüssel wurde abgelehnt – bitte prüfen.",
+      "nicht_erreichbar": "intervals.icu ist gerade nicht erreichbar."
+    }
   }
 }

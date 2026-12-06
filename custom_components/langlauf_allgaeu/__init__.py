@@ -124,6 +124,12 @@ async def async_setup_entry(hass: HomeAssistant, entry: LanglaufConfigEntry) -> 
         )
     )
 
+    async def _uhren(_now) -> None:
+        await coordinator.async_uhren_sync()
+
+    # Uhren (intervals.icu) stündlich abfragen – nur Langlauf, nur Tagebuch
+    entry.async_on_unload(async_track_time_change(hass, _uhren, minute=40, second=0))
+
     async def _wetter(_now) -> None:
         await coordinator.async_wetter_aktualisieren()
 
