@@ -52,8 +52,22 @@ GENAUIGKEIT_TEXT = {
     "strecke": "Streckenende aus OpenStreetMap (Namensabgleich)",
     "ortsmitte": "Startpunkt unbekannt – Ortsmitte (ungefähr)",
 }
-STARTPUNKT_VERSION = 2
-STARTPUNKT_MAX_KM = 8  # Loipen liegen nahe ihrem Ort; weiter entfernte Treffer sind Namensvettern
+STARTPUNKT_VERSION = 3
+STARTPUNKT_NAH_KM = 6     # bis hier immer plausibel
+STARTPUNKT_MAX_KM = 15    # bis hier nur, wenn der Treffer in derselben Gemeinde liegt
+
+
+def _treffer_plausibel(d_km: float, anzeige: str | None, geo_name: str, gebiet_name: str) -> bool:
+    if d_km <= STARTPUNKT_NAH_KM:
+        return True
+    if d_km > STARTPUNKT_MAX_KM:
+        return False
+    text = geo.normiere(anzeige)
+    for name in (geo_name, gebiet_name):
+        wort = geo.normiere(name.split(",")[0]).split(" ")[0] if name else ""
+        if len(wort) >= 4 and wort in text:
+            return True
+    return False
 
 QUELLEN_INFO = {
     QUELLE_LA: {"name": "loipen-allgaeu.de", "url": LA_BASE},
@@ -416,7 +430,7 @@ class LanglaufCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         neu = 0
         cache: dict[tuple, dict | None] = {}
 
-        async def suche(abfrage: str, gebiet: dict) -> dict | None:
+        async def suche(abfrage: str, gebiet: dict, geo_name: str) -> dict | None:
             schluessel = (abfrage, gebiet["lat"], gebiet["lon"])
             if schluessel not in cache:
                 try:
@@ -429,7 +443,8 @@ class LanglaufCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             if not treffer:
                 return None
             lat, lon = float(treffer["lat"]), float(treffer["lon"])
-            if geo.entfernung_km(lat, lon, gebiet["lat"], gebiet["lon"]) > STARTPUNKT_MAX_KM:
+            d = geo.entfernung_km(lat, lon, gebiet["lat"], gebiet["lon"])
+            if not _treffer_plausibel(d, treffer.get("display_name"), geo_name, gebiet["name"]):
                 return None
             return treffer
 
@@ -453,7 +468,10 @@ class LanglaufCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 zu_weit = (
                     alt is not None
                     and alt.get("lat") is not None
-                    and geo.entfernung_km(alt["lat"], alt["lon"], gebiet["lat"], gebiet["lon"]) > STARTPUNKT_MAX_KM
+                    and not _treffer_plausibel(
+                        geo.entfernung_km(alt["lat"], alt["lon"], gebiet["lat"], gebiet["lon"]),
+                        alt.get("treffer"), geo_name, gebiet["name"],
+                    )
                 )
                 if gleich and not zu_weit and (alt.get("v") == STARTPUNKT_VERSION or alt.get("lat") is not None):
                     continue
@@ -472,7 +490,7 @@ class LanglaufCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 for begriff, genau in stufen:
                     treffer = None
                     for abfrage in (f"{begriff}, {geo_name}", begriff):
-                        treffer = await suche(abfrage, gebiet)
+                        treffer = await suche(abfrage, gebiet, geo_name)
                         if treffer:
                             break
                     if not treffer:
