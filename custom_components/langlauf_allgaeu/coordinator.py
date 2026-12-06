@@ -20,7 +20,7 @@ from homeassistant.helpers.update_coordinator import DataUpdateCoordinator
 from homeassistant.util import dt as dt_util
 from pathlib import Path
 
-from . import bewertung, geo, zusammenfuehrung as zf
+from . import bewertung, empfehlung, geo, zusammenfuehrung as zf
 from .const import (
     BBOX,
     DOMAIN,
@@ -1430,7 +1430,32 @@ class LanglaufCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 "klassisch_km_gespurt": round(sum((x.get("klassisch_km") or 0) for x in liste if x["klassisch_gespurt"] is True), 1),
                 "quellen": sorted({m["quelle"] for x in liste for m in x["meldungen"]}),
             }
+        wetter_g = (self.daten.get("wetter") or {}).get("gebiete", {})
+        for l in loipen_aus.values():
+            l["empfehlung"] = empfehlung.bewerten(l, wetter_g.get(l["gebiet"]))
         self.auswertung = {"loipen": loipen_aus, "gebiete": gebiete_aus}
+
+    def empfehlungen(self, anzahl: int = 10) -> list[dict]:
+        """Beste Loipen für heute (nur mit echter Spur-Meldung zuerst)."""
+        liste = sorted(
+            (getattr(self, "auswertung", {}).get("loipen") or {}).values(),
+            key=lambda l: -(l.get("empfehlung") or {}).get("punkte", 0),
+        )
+        return [
+            {
+                "id": l["id"],
+                "titel": l["titel"],
+                "punkte": l["empfehlung"]["punkte"],
+                "stufe": l["empfehlung"]["stufe_text"],
+                "status": l["status_text"],
+                "skating_km": l.get("skating_km"),
+                "entfernung_km": l.get("entfernung_km"),
+                "gemeldet": l.get("alter_h"),
+                "gruende": l["empfehlung"]["gruende"],
+            }
+            for l in liste[:anzahl]
+            if (l.get("empfehlung") or {}).get("punkte", 0) > 0
+        ]
 
     def gebiet_status(self, key: str) -> dict[str, Any]:
         a = getattr(self, "auswertung", {}).get("gebiete", {}).get(key)

@@ -74,6 +74,7 @@ const HERKUNFT = {
   allgaeu_de: "Nur im Schneebericht von allgaeu.de geführt",
   eigene: "Eigene Loipe",
 };
+const STUFE_FARBE = { top: "#2e7d32", gut: "#7cb342", moeglich: "#f9a825", eher_nicht: "#9e9e9e" };
 const QUELLE_LINIE = { loipenportal: "Loipenportal", allgaeu_de: "allgaeu.de", outdooractive: "Outdooractive" };
 const gespurtSymbol = (v, frische) =>
   frische === "veraltet" || frische === "keine" ? "❔" : v === true ? "✅" : v === false ? "❌" : "❔";
@@ -554,7 +555,21 @@ class LanglaufKarteCard extends HTMLElement {
       el.innerHTML = `<div class="leer">Keine Loipen für diese Filter.</div>`;
       return;
     }
-    el.innerHTML = gebiete
+    // „Heute empfohlen“: beste Loipen (nur mit Punktzahl ≥ 30), unabhängig vom Gebiet
+    const top = (this._daten.loipen || [])
+      .filter((l) => (l.empfehlung?.punkte || 0) >= 30 && !this._filter.pruefen)
+      .sort((a, b) => b.empfehlung.punkte - a.empfehlung.punkte)
+      .slice(0, 5);
+    const heute = `<div class="heute" style="margin:6px 0 10px;padding:8px;border-radius:8px;background:var(--secondary-background-color)">
+        <b>⛷️ Heute empfohlen</b>
+        ${top.length
+          ? top.map((l) => `<div class="zeile" data-loipe="${esc(l.id)}" style="padding:4px 0">
+                <span class="badge" style="background:${STUFE_FARBE[l.empfehlung.stufe]};min-width:34px;text-align:center">${l.empfehlung.punkte}</span>
+                <div style="flex:1"><div class="name">${esc(l.titel)}</div>
+                <div class="klein">${esc(l.empfehlung.gruende.slice(0, 3).join(" · "))}</div></div></div>`).join("")
+          : `<div class="klein" style="margin-top:4px">Gerade keine Loipe mit aktueller Skating-Meldung und guten Bedingungen. Sobald gespurt gemeldet wird, steht sie hier.</div>`}
+      </div>`;
+    el.innerHTML = heute + gebiete
       .map(([gk, liste]) => {
         const g = this._daten.gebiete[gk];
         const offen = this._offen.has(gk);
@@ -658,6 +673,8 @@ class LanglaufKarteCard extends HTMLElement {
         <button class="knopf" id="vnein">✘ Nein</button>
         <button class="knopf" id="vweiter">Überspringen →</button>
       </div>` : ""}
+      ${l.empfehlung ? `<div style="margin:6px 0"><span class="badge" style="background:${STUFE_FARBE[l.empfehlung.stufe]}">Empfehlung ${l.empfehlung.punkte}/100 · ${esc(l.empfehlung.stufe_text)}</span>
+        <div class="klein" style="margin-top:3px">${esc(l.empfehlung.gruende.join(" · "))}</div></div>` : ""}
       <div class="raster">
         <b>Skating</b><span>${hatSk(l) ? `${gespurtSymbol(l.skating_gespurt, l.frische)} ${kmL(l.skating_km)}` : "keine Skating-Spur"}</span>
         <b>Klassisch</b><span>${hatKl(l) ? `${gespurtSymbol(l.klassisch_gespurt, l.frische)} ${kmL(l.klassisch_km)}` : "–"}</span>

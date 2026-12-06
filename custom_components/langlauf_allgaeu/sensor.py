@@ -46,6 +46,7 @@ async def async_setup_entry(
             GebieteMitSkatingSensor(coordinator),
             LetzteAktualisierungSensor(coordinator),
             NeuesteMeldungSensor(coordinator),
+            EmpfehlungSensor(coordinator),
         ]
     )
 
@@ -249,3 +250,30 @@ class NeuesteMeldungSensor(_Basis):
         if not zeiten:
             return None
         return datetime.fromisoformat(max(zeiten)).replace(tzinfo=dt_util.get_default_time_zone())
+
+
+class EmpfehlungSensor(_Basis):
+    """Beste Loipe für heute (Bewertung 0–100) mit Top-Liste als Attribut."""
+
+    _attr_icon = "mdi:ski-cross-country"
+
+    def __init__(self, coordinator) -> None:
+        super().__init__(coordinator, "empfehlung_heute")
+        self._attr_name = "Empfehlung heute"
+
+    @property
+    def native_value(self) -> str | None:
+        top = self.coordinator.empfehlungen(1)
+        if not top or top[0]["punkte"] < 30:
+            return "Keine Empfehlung"
+        return top[0]["titel"][:255]
+
+    @property
+    def extra_state_attributes(self) -> dict[str, Any]:
+        top = self.coordinator.empfehlungen(10)
+        return {
+            "punkte": top[0]["punkte"] if top else 0,
+            "stufe": top[0]["stufe"] if top else None,
+            "top": top,
+            "anzahl_gut_oder_besser": sum(1 for t in top if t["punkte"] >= 50),
+        }
