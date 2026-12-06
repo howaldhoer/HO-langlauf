@@ -247,15 +247,27 @@ class LanglaufKarteCard extends HTMLElement {
         .fehler { padding:16px; color:var(--error-color); }
         .warn { margin:8px 0; padding:6px 8px; border-radius:6px; background:rgba(244,180,0,.18); font-size:.85em; }
         .leer { padding:16px; color:var(--secondary-text-color); }
+        #bedien.zu { display:none; }
+        .legende.zu .inhalt-l { display:none; }
+        .legende .lknopf { cursor:pointer; font-weight:500; user-select:none; }
+        .vollknopf { background:#fff; color:#222; width:30px; height:30px; line-height:30px; text-align:center; font-size:18px; cursor:pointer; border-radius:4px; box-shadow:0 1px 4px rgba(0,0,0,.35); }
+        ha-card.vollbild { position:fixed; inset:0; z-index:9999; height:100vh; height:100dvh; min-height:0; border-radius:0; margin:0; }
+        ha-card.vollbild > .kopf, ha-card.vollbild #bedien, ha-card.vollbild .seite { display:none; }
+        ha-card.vollbild #karte { flex:1; height:auto; }
       </style>
       <ha-card>
         <div class="kopf">
           <span class="titel">⛷️ Langlauf Allgäu</span>
           <span class="stand" id="stand">lädt …</span>
-          <input type="search" id="suche" placeholder="🔍 Suche: Loipe, Ort, Gebiet …" style="flex:1;min-width:160px;max-width:320px;padding:5px 8px;border:1px solid var(--divider-color);border-radius:14px;background:var(--card-background-color);color:var(--primary-text-color)">
+          <button class="knopf" id="klappe" title="Suche und Filter ein-/ausblenden">🔍 Suche & Filter ▾</button>
           <button class="knopf" id="aktualisieren" title="Loipenstatus jetzt abrufen">⟳ Abrufen</button>
         </div>
-        <div class="kopf" id="filter"></div>
+        <div id="bedien">
+          <div class="kopf" style="border-bottom:none;padding-bottom:0">
+            <input type="search" id="suche" placeholder="🔍 Suche: Loipe, Ort, Gebiet …" style="flex:1;min-width:160px;padding:5px 8px;border:1px solid var(--divider-color);border-radius:14px;background:var(--card-background-color);color:var(--primary-text-color)">
+          </div>
+          <div class="kopf" id="filter"></div>
+        </div>
         <div class="inhalt">
           <div id="karte"></div>
           <div class="seite" id="seite"><div class="leer">Lade Daten …</div></div>
@@ -265,6 +277,31 @@ class LanglaufKarteCard extends HTMLElement {
     root.getElementById("aktualisieren").addEventListener("click", () => this._abrufen());
     this._suche = "";
     this._ortSuche = "";
+    const schmal = () => (this.getBoundingClientRect().width || window.innerWidth) < 800;
+    let zu = schmal();
+    try {
+      const gespeichert = localStorage.getItem("langlauf_bedien_zu");
+      if (gespeichert !== null) zu = gespeichert === "1";
+    } catch (e) {
+      /* egal */
+    }
+    const klappeSetzen = (z) => {
+      root.getElementById("bedien").classList.toggle("zu", z);
+      const aktiv = this._suche || this._filterAktiv?.();
+      root.getElementById("klappe").textContent = z ? `🔍 Suche & Filter ▸${aktiv ? " •" : ""}` : "🔍 Suche & Filter ▾";
+      if (this._karte) setTimeout(() => this._karte.invalidateSize(), 60);
+    };
+    this._klappeSetzen = () => klappeSetzen(root.getElementById("bedien").classList.contains("zu"));
+    klappeSetzen(zu);
+    root.getElementById("klappe").addEventListener("click", () => {
+      const z = !root.getElementById("bedien").classList.contains("zu");
+      klappeSetzen(z);
+      try {
+        localStorage.setItem("langlauf_bedien_zu", z ? "1" : "0");
+      } catch (e) {
+        /* egal */
+      }
+    });
     root.getElementById("suche").addEventListener("input", (e) => {
       const text = e.target.value; // sofort lesen: nach dem Ereignis zeigt e.target auf die Karte selbst
       clearTimeout(this._sucheTimer);
@@ -314,7 +351,16 @@ class LanglaufKarteCard extends HTMLElement {
     const legende = L.control({ position: "bottomleft" });
     legende.onAdd = () => {
       const d = L.DomUtil.create("div", "legende");
-      d.innerHTML = `
+      L.DomEvent.disableClickPropagation(d);
+      let lzu = (this.getBoundingClientRect().width || window.innerWidth) < 800;
+      try {
+        const g = localStorage.getItem("langlauf_legende_zu");
+        if (g !== null) lzu = g === "1";
+      } catch (e) {
+        /* egal */
+      }
+      d.classList.toggle("zu", lzu);
+      d.innerHTML = `<div class="lknopf">ℹ️ Legende</div><div class="inhalt-l">
         <div><i style="border-color:${FARBE.skating_gespurt}"></i>Skating gespurt</div>
         <div><i style="border-color:${FARBE.nur_klassisch}"></i>Nur klassisch gespurt</div>
         <div><i style="border-color:${FARBE.nicht_gespurt}"></i>Nicht gespurt</div>
@@ -323,10 +369,33 @@ class LanglaufKarteCard extends HTMLElement {
         <div><i style="border-color:#555;border-top-width:6px"></i>offizieller Verlauf (Betreiber)</div>
         <div><s style="background:#555;border:2px solid #fff;box-shadow:0 0 0 1px #555"></s>Startpunkt bekannt</div>
         <div><s style="background:#555;border:2px dashed #fff;box-shadow:0 0 0 1px #555"></s>Start ungefähr (Ortsteil)</div>
-        <div><s style="background:#fff;border:2px dashed #555"></s>Start ungefähr (Ortsmitte)</div>`;
+        <div><s style="background:#fff;border:2px dashed #555"></s>Start ungefähr (Ortsmitte)</div></div>`;
+      d.querySelector(".lknopf").addEventListener("click", () => {
+        d.classList.toggle("zu");
+        try {
+          localStorage.setItem("langlauf_legende_zu", d.classList.contains("zu") ? "1" : "0");
+        } catch (e) {
+          /* egal */
+        }
+      });
       return d;
     };
     legende.addTo(this._karte);
+    // Vollbild: Karte füllt den ganzen Bildschirm, gleicher Knopf zurück
+    const voll = L.control({ position: "topleft" });
+    voll.onAdd = () => {
+      const b = L.DomUtil.create("div", "vollknopf");
+      b.title = "Karte im Vollbild";
+      b.textContent = "⛶";
+      L.DomEvent.disableClickPropagation(b);
+      b.addEventListener("click", () => this._vollbild(b));
+      return b;
+    };
+    voll.addTo(this._karte);
+    this._escHandler = (e) => {
+      if (e.key === "Escape" && this._root.querySelector("ha-card.vollbild")) this._vollbild(this._root.querySelector(".vollknopf"));
+    };
+    window.addEventListener("keydown", this._escHandler);
     new ResizeObserver(() => this._karte && this._karte.invalidateSize()).observe(el);
   }
 
@@ -535,8 +604,23 @@ class LanglaufKarteCard extends HTMLElement {
   }
 
   // ------------------------------------------------------------------ Filter
+  _vollbild(knopf) {
+    const karte = this._root.querySelector("ha-card");
+    const an = !karte.classList.contains("vollbild");
+    karte.classList.toggle("vollbild", an);
+    if (knopf) {
+      knopf.textContent = an ? "✕" : "⛶";
+      knopf.title = an ? "Vollbild beenden" : "Karte im Vollbild";
+    }
+    setTimeout(() => this._karte.invalidateSize(), 80);
+  }
+  _filterAktiv() {
+    const f = this._filter || {};
+    return !!(f.fav || f.nurSkating || f.maxKm || f.maxProfil || f.sonne || f.pruefen || (f.status && f.status.length !== STATUS_FILTER.length));
+  }
   _sucheGeaendert(text) {
     this._suche = suchText(text).trim();
+    this._klappeSetzen?.();
     if (!this._daten || !this._karte) return;
     if (this._suche) this._ansicht = { art: "liste" };
     this._zeichnen();
@@ -642,6 +726,7 @@ class LanglaufKarteCard extends HTMLElement {
   }
   _filterGeaendert() {
     this._filterSpeichern();
+    this._klappeSetzen?.();
     this._filterZeichnen();
     this._zeichnen();
   }
