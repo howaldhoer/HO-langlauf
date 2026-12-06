@@ -40,6 +40,7 @@ from .const import (
 )
 from .quellen import allgaeu_de as ad
 from .quellen import allgaeu_touren as at
+from .quellen import outdooractive_text as oat
 from .quellen import intermaps as im
 from .quellen import wetter as wt
 from .quellen import loipen_allgaeu as la
@@ -870,6 +871,34 @@ class LanglaufCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 self._melden()
         finally:
             self._gpx_laeuft = False
+
+    async def async_oa_texte(self) -> None:
+        """Texte der von Hand zugeordneten Outdooractive-Touren holen (alle 90 Tage, 5 s Pause)."""
+        ablage = self.daten.setdefault("oa_texte", {})
+        jetzt = dt_util.utcnow()
+        offen = [str(z["oa"]) for z in (getattr(self, "oa_zuordnung", {}) or {}).values()
+                 if not ablage.get(str(z["oa"])) or (jetzt - dt_util.parse_datetime(ablage[str(z["oa"])]["stand"])).days >= 90]
+        neu = 0
+        for oa in dict.fromkeys(offen):
+            await asyncio.sleep(5)
+            try:
+                async with self._session.get(oat.SEITE.format(oa=oa), headers={"User-Agent": USER_AGENT},
+                                             timeout=aiohttp.ClientTimeout(total=30)) as antwort:
+                    if antwort.status == 429:
+                        _LOGGER.info("Outdooractive bremst – Texte beim nächsten Lauf")
+                        break
+                    if antwort.status != 200:
+                        ablage[oa] = {"stand": jetzt.isoformat(), "fehler": f"HTTP {antwort.status}"}
+                        continue
+                    ablage[oa] = {**oat.parse(await antwort.text()), "stand": jetzt.isoformat()}
+                    neu += 1
+            except Exception as err:  # noqa: BLE001
+                _LOGGER.debug("Outdooractive-Text %s: %s", oa, err)
+        if offen:
+            await self._store.async_save(self.daten)
+            self._auswerten()
+            self._melden()
+            _LOGGER.info("Outdooractive-Texte: %s neu geladen", neu)
 
     def touren_faellig(self) -> bool:
         t = self.daten.get("touren") or {}
@@ -1759,6 +1788,11 @@ class LanglaufCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             tour = {str(t["oa_id"]): t for t in (self.daten.get("touren") or {}).get("liste", [])}.get(str(z["oa"]))
             if tour:
                 self._info_setzen(ziel_l, tour)
+            ot = (self.daten.get("oa_texte") or {}).get(str(z["oa"])) or {}
+            if not ziel_l.get("info_quelle") and (ot.get("kurz") or ot.get("weg")):
+                ziel_l["info_quelle"] = {"beschreibung": "\n\n".join(x for x in (ot.get("kurz"), ot.get("weg")) if x),
+                                         "anfahrt": None, "parken": None, "quelle": "Outdooractive",
+                                         "url": url, "tour": z.get("name"), "autor": z.get("autor")}
             links = ziel_l.setdefault("links", [])
             community = z.get("stufe") == "community"
             if all(x["url"] != url for x in links):

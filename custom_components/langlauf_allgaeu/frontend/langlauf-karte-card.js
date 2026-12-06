@@ -639,7 +639,7 @@ class LanglaufKarteCard extends HTMLElement {
         : `<a href="#" id="notizbearbeiten" class="klein">✏️ Eigene Infos hinzufügen (Parken, Einkehr, Tipps …)</a>`}</div>
       ${text ? `<div style="margin-top:6px;white-space:pre-wrap">${esc(text)}</div>` : ""}
       ${q?.anfahrt || q?.parken ? `<div class="raster" style="margin-top:4px">${q.anfahrt ? `<b>Anfahrt</b><span>${esc(q.anfahrt)}</span>` : ""}${q.parken ? `<b>Parken</b><span>${esc(q.parken)}</span>` : ""}</div>` : ""}
-      ${text || q?.anfahrt || q?.parken ? `<div class="klein">Quelle: ${[sinnvoll(q?.beschreibung) || q?.anfahrt || q?.parken ? `<a href="${esc(q.url)}" target="_blank" rel="noopener noreferrer">allgaeu.de${q.tour ? ` – ${esc(q.tour)}` : ""}</a>` : null, sinnvoll(l.beschreibung) ? "loipen-allgaeu.de" : null].filter(Boolean).join(", ")}</div>` : ""}
+      ${text || q?.anfahrt || q?.parken ? `<div class="klein">Quelle: ${[sinnvoll(q?.beschreibung) || q?.anfahrt || q?.parken ? `<a href="${esc(q.url)}" target="_blank" rel="noopener noreferrer">${esc(q.quelle || "allgaeu.de")}${q.tour ? ` – ${esc(q.tour)}` : ""}</a>${q.autor ? ` (${esc(q.autor)})` : ""}` : null, sinnvoll(l.beschreibung) ? "loipen-allgaeu.de" : null].filter(Boolean).join(", ")}</div>` : ""}
       ${!text && !l.eigene_notiz ? `<div class="klein" style="margin-top:4px">Keine Beschreibung in den Quellen gefunden.</div>` : ""}
     </div>`;
   }

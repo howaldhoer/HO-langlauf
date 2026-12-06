@@ -40,3 +40,16 @@ def test_tour_beschreibung_anfahrt_parken():
     assert t["beschreibung"].startswith("Aussichtsreiche leichte Loipe") and "\n" not in t["beschreibung"]
     assert t["parken"] == "am Wanderparkplatz Waitzis"
     assert t["anfahrt"].startswith("von der A980")
+
+
+def test_outdooractive_text():
+    import importlib.util as iu
+    sp_ = iu.spec_from_file_location("oat", BASIS.parent / "custom_components/langlauf_allgaeu/quellen/outdooractive_text.py")
+    oat = iu.module_from_spec(sp_)
+    sp_.loader.exec_module(oat)
+    seite = ('<meta property="og:description" content="Das sch&ouml;ne Dorf Eglofs l&auml;dt nicht nur zum Verweilen ein." />'
+             '<div class="oax_directions oax_marg_bottom_30">\n<div class="oax-full-text oax_pre_wrap">Mit leichtem Anstieg über Heuberg führt die Runde über Hofs.</div>')
+    t = oat.parse(seite)
+    assert t["kurz"] == "Das schöne Dorf Eglofs lädt nicht nur zum Verweilen ein."
+    assert t["weg"].startswith("Mit leichtem Anstieg")
+    assert oat.parse('<meta property="og:description" content="" />') == {"kurz": None, "weg": None}
