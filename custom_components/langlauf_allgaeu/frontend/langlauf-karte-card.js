@@ -505,7 +505,7 @@ class LanglaufKarteCard extends HTMLElement {
   _gebietBlock(g) {
     const m = g.meldung || {};
     return `<div class="raster">
-        <b>Meldung vom</b><span>${esc(datumText(m.gemeldet_am))} (${esc(alterText(g.alter_h))})</span>
+        <b>Meldung vom</b><span>${esc(datumText(m.gemeldet_am))} (${esc(alterText(m.gemeldet_am ? (Date.now() - new Date(m.gemeldet_am).getTime()) / 3600000 : null))})</span>
         <b>Gebiet gespurt</b><span>Skating ${km(m.km_skating_gespurt)} / Klassisch ${km(m.km_klassisch_gespurt)}</span>
         <b>Schneehöhe</b><span>${m.schneehoehe_cm != null ? `${m.schneehoehe_cm} cm` : "–"}</span>
         <b>Quelle</b><span>${g.quelle ? `<a href="${esc(g.url || g.quelle.url)}" target="_blank">${esc(g.quelle.name)}</a> (offiziell)` : "–"}</span>
