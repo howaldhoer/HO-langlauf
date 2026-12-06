@@ -741,19 +741,28 @@ class LanglaufCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 if not l.get("gpx_ladbar"):
                     continue
                 alt = ablage.get(l["id"])
-                if alt and alt.get("url") == l["gpx"] and alt.get("stand") and (
-                    dt_util.utcnow() - dt_util.parse_datetime(alt["stand"])
-                ).days < 30:
-                    continue
+                if alt and alt.get("url") == l["gpx"] and alt.get("stand"):
+                    alter = dt_util.utcnow() - dt_util.parse_datetime(alt["stand"])
+                    # erfolgreich: 30 Tage behalten; fehlgeschlagen: nach 1 Tag erneut versuchen
+                    if alter.days < (30 if alt.get("c") else 1):
+                        continue
+                fehler = None
+                punkte: list = []
                 try:
-                    punkte = ad.parse_gpx(await self._hole(l["gpx"]))
+                    roh = await self._hole(l["gpx"], allow_redirects=True)
+                    punkte = ad.parse_gpx(roh)
+                    if not punkte:
+                        kopf = roh[:120].decode("utf-8", errors="replace").replace("\n", " ")
+                        fehler = f"keine GPX-Punkte (Antwort beginnt mit: {kopf!r})"
                 except Exception as err:  # noqa: BLE001
-                    _LOGGER.debug("GPX %s: %s", l["name"], err)
-                    punkte = []
+                    fehler = f"{type(err).__name__}: {err}"[:200]
+                if fehler:
+                    _LOGGER.info("GPX %s (%s): %s", l["name"], l.get("gpx_quelle"), fehler)
                 ablage[l["id"]] = {
                     "url": l["gpx"],
                     "stand": dt_util.utcnow().isoformat(),
                     "c": geo.vereinfache(punkte) if len(punkte) > 2 else [],
+                    "fehler": fehler,
                 }
                 neu += 1
                 if neu % 20 == 0:
@@ -766,6 +775,19 @@ class LanglaufCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             self._gpx_laeuft = False
 
     # ------------------------------------------------------------ Wetter (Open-Meteo)
+    def gpx_statistik(self) -> dict[str, Any]:
+        """Je GPX-Quelle: geladen / fehlgeschlagen, dazu ein Beispiel-Fehler (Diagnose)."""
+        quelle = {q["id"]: q.get("gpx_quelle") for q in self.daten.get("quell_daten", {}).get("allgaeu_de", {}).get("loipen", [])}
+        erg: dict[str, Any] = {}
+        for pid, e in self.geometrie.get("allgaeu", {}).items():
+            z = erg.setdefault(quelle.get(pid) or "?", {"geladen": 0, "fehlgeschlagen": 0, "beispiel_fehler": None})
+            if e.get("c"):
+                z["geladen"] += 1
+            else:
+                z["fehlgeschlagen"] += 1
+                z["beispiel_fehler"] = z["beispiel_fehler"] or e.get("fehler") or "leer"
+        return erg
+
     def wetter_faellig(self) -> bool:
         stand = (self.daten.get("wetter") or {}).get("abgerufen_am")
         return not stand or (dt_util.utcnow() - dt_util.parse_datetime(stand)).total_seconds() > 3 * 3600

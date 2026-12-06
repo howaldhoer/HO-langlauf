@@ -213,6 +213,7 @@ class LetzteAktualisierungSensor(_Basis):
             "osm_fehler": q.get("osm", {}).get("fehler"),
             "loipenportal_stand": q.get("loipenportal", {}).get("letzter_erfolg"),
             "loipenportal_fehler": q.get("loipenportal", {}).get("fehler"),
+            "gpx_strecken": self.coordinator.gpx_statistik(),
             "wetter_stand": q.get("wetter", {}).get("letzter_erfolg"),
             "wetter_fehler": q.get("wetter", {}).get("fehler"),
             "allgaeu_de_stand": q.get("allgaeu_de", {}).get("letzter_erfolg"),
