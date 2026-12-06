@@ -48,3 +48,36 @@ class LanglaufGeometrieView(HomeAssistantView):
                 "wege": c.geometrie_daten(),
             }
         )
+
+
+class LanglaufSpurView(HomeAssistantView):
+    """Eigene GPX-Spur für eine Loipe: Vorschau, Speichern, Entfernen."""
+
+    url = f"/api/{DOMAIN}/spur"
+    name = f"api:{DOMAIN}:spur"
+    requires_auth = True
+
+    async def post(self, request: web.Request) -> web.Response:
+        c = _coordinator(request)
+        if c is None:
+            return self.json_message("Nicht eingerichtet", 404)
+        try:
+            daten = await request.json()
+        except ValueError:
+            return self.json_message("Ungültige Anfrage", 400)
+        lid = str(daten.get("loipe") or "")
+        aktion = daten.get("aktion")
+        try:
+            if aktion == "loeschen":
+                await c.async_spur_loeschen(lid)
+                return self.json({"ok": True})
+            text = daten.get("gpx") or ""
+            if len(text) > 15_000_000:
+                return self.json_message("Datei zu groß", 413)
+            if aktion == "vorschau":
+                return self.json(await c.async_spur_vorschau(lid, text))
+            if aktion == "speichern":
+                return self.json(await c.async_spur_speichern(lid, text, daten.get("datei")))
+        except ValueError as err:
+            return self.json_message(str(err), 400)
+        return self.json_message("Unbekannte Aktion", 400)

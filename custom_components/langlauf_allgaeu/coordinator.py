@@ -20,7 +20,7 @@ from homeassistant.helpers.update_coordinator import DataUpdateCoordinator
 from homeassistant.util import dt as dt_util
 from pathlib import Path
 
-from . import bewertung, empfehlung, geo, hoehe as hh, sonne as so, zusammenfuehrung as zf
+from . import bewertung, empfehlung, geo, hoehe as hh, sonne as so, spur as sp, zusammenfuehrung as zf
 from .const import (
     BBOX,
     DOMAIN,
@@ -100,6 +100,8 @@ class LanglaufCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         self.hoehen: dict[str, Any] = {"linien": {}}
         self._sonne_store = Store(hass, 1, f"{DOMAIN}.sonne")
         self.sonne: dict[str, Any] = {"loipen": {}}
+        self._spuren_store = Store(hass, 1, f"{DOMAIN}.spuren")
+        self.spuren: dict[str, Any] = {"loipen": {}}
         self.daten: dict[str, Any] = _leer()
         self.geometrie: dict[str, Any] = {"abgerufen_am": None, "wege": []}
         self.verlauf: dict[str, Any] = {"tage": {}}
@@ -122,6 +124,7 @@ class LanglaufCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         self.verlauf = (await self._verlauf_store.async_load()) or self.verlauf
         self.hoehen = (await self._hoehen_store.async_load()) or self.hoehen
         self.sonne = (await self._sonne_store.async_load()) or self.sonne
+        self.spuren = (await self._spuren_store.async_load()) or self.spuren
         self.korrekturen = await self.hass.async_add_executor_job(self._korrekturen_lesen)
         self.eigene_loipen, self.zuordnung_korrekturen, self.webcams, self.oa_zuordnung = await self.hass.async_add_executor_job(
             self._eigene_lesen
@@ -1049,7 +1052,7 @@ class LanglaufCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         await self._store.async_save(self.daten)
         self._melden()
 
-    _HOEHEN_VORRANG = ("loipenportal", "outdooractive", "allgaeu_de", "eberl", "outdooractive_community", None)
+    _HOEHEN_VORRANG = ("eigene", "loipenportal", "outdooractive", "allgaeu_de", "eberl", "outdooractive_community", None)
 
     def loipen_hoehen(self) -> dict[str, dict]:
         """Je Loipe ein Höhenprofil aus der verlässlichsten Quelle ihres Verlaufs."""
@@ -1068,7 +1071,44 @@ class LanglaufCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             p = hh.zusammenfassen(nach_q[q_])
             if p:
                 erg[lid] = p
+        # gemessene Höhen der eigenen Spur haben Vorrang vor dem Geländemodell
+        for lid, e in ((getattr(self, "spuren", None) or {}).get("loipen", {})).items():
+            if e.get("hoehe"):
+                erg[lid] = {**e["hoehe"], "quelle": "eigene Spur (gemessen)"}
         return erg
+
+    # ------------------------------------------------------------ eigene Spuren
+    async def async_spur_vorschau(self, lid: str, text: str) -> dict:
+        if lid not in (getattr(self, "auswertung", {}).get("loipen") or {}):
+            raise ValueError("Unbekannte Loipe")
+        e = await self.hass.async_add_executor_job(sp.auswerten, text)
+        l = self.auswertung["loipen"][lid]
+        if l.get("lat") is not None and l.get("genau") not in ("ortsmitte", None):
+            naechst = min(geo.entfernung_km(l["lat"], l["lon"], p[0], p[1]) for p in e["c"])
+            if naechst > 3:
+                e["hinweise"].append(f"Achtung: Spur liegt {naechst:.1f} km vom bisherigen Startpunkt entfernt – richtige Loipe?")
+        return e
+
+    async def async_spur_speichern(self, lid: str, text: str, dateiname: str | None) -> dict:
+        e = await self.async_spur_vorschau(lid, text)
+        e.update(hochgeladen=dt_util.utcnow().isoformat(), datei=(dateiname or "")[:120],
+                 titel=f"Eigene Spur ({e['km']:.1f} km)".replace(".", ","))
+        self.spuren.setdefault("loipen", {})[lid] = e
+        await self._spuren_store.async_save(self.spuren)
+        self._auswerten()
+        self._melden()
+        self.hass.async_create_background_task(self._nach_spur(), f"{DOMAIN}_spur_nachlauf")
+        return e
+
+    async def _nach_spur(self) -> None:
+        await self.async_hoehen_aktualisieren()
+        await self.async_sonne_aktualisieren()
+
+    async def async_spur_loeschen(self, lid: str) -> None:
+        if self.spuren.get("loipen", {}).pop(lid, None) is not None:
+            await self._spuren_store.async_save(self.spuren)
+            self._auswerten()
+            self._melden()
 
     async def async_wetter_aktualisieren(self) -> None:
         q = self.daten["quellen"].setdefault("wetter", {})
@@ -1595,6 +1635,12 @@ class LanglaufCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 "klassisch_km_gespurt": round(sum((x.get("klassisch_km") or 0) for x in liste if x["klassisch_gespurt"] is True), 1),
                 "quellen": sorted({m["quelle"] for x in liste for m in x["meldungen"]}),
             }
+        for lid, e in ((getattr(self, "spuren", None) or {}).get("loipen", {})).items():
+            l = loipen_aus.get(lid)
+            if l is not None and e.get("c"):
+                l.update(lat=e["c"][0][0], lon=e["c"][0][1], genau="startpunkt",
+                         verortung_quelle="Start der eigenen Spur")
+                l["eigene_spur"] = {k: e.get(k) for k in ("km", "runden", "aufgezeichnet", "dauer_min", "hochgeladen", "hinweise", "datei")}
         wetter_g = (self.daten.get("wetter") or {}).get("gebiete", {})
         for l in loipen_aus.values():
             l["empfehlung"] = empfehlung.bewerten(l, wetter_g.get(l["gebiet"]))
@@ -1760,4 +1806,10 @@ class LanglaufCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 wege.append({"id": f"ad{pid}", "n": q["name"], "g": technik or None, "c": eintrag["c"],
                              "lp": ziele.get(pid), "q": q.get("gpx_quelle") or "allgaeu_de",
                              "u": ad.outdooractive_tour(q.get("gpx"))})
+        eigene = (getattr(self, "spuren", None) or {}).get("loipen", {})
+        if eigene:
+            wege = [w for w in wege if w.get("lp") not in eigene]
+            for lid, e in eigene.items():
+                wege.append({"id": f"ei{lid}", "n": e.get("titel") or "Eigene Spur", "g": None, "c": e["c"],
+                             "lp": lid, "q": "eigene"})
         return wege

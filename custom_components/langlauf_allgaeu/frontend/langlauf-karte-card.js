@@ -75,7 +75,7 @@ const HERKUNFT = {
   eigene: "Eigene Loipe",
 };
 const STUFE_FARBE = { top: "#2e7d32", gut: "#7cb342", moeglich: "#f9a825", eher_nicht: "#9e9e9e" };
-const QUELLE_LINIE = { loipenportal: "Loipenportal", allgaeu_de: "allgaeu.de", outdooractive: "Outdooractive", outdooractive_community: "Outdooractive-Community" };
+const QUELLE_LINIE = { eigene: "Eigene Spur", loipenportal: "Loipenportal", allgaeu_de: "allgaeu.de", outdooractive: "Outdooractive", outdooractive_community: "Outdooractive-Community" };
 const gespurtSymbol = (v, frische) =>
   frische === "veraltet" || frische === "keine" ? "❔" : v === true ? "✅" : v === false ? "❌" : "❔";
 
@@ -335,6 +335,71 @@ class LanglaufKarteCard extends HTMLElement {
     const naechste = liste[(i + 1) % liste.length];
     this._vorschlagModus = true;
     this._zeigeLoipe(naechste.id, true);
+  }
+
+  // ------------------------------------------------------------ eigene Spur
+  _spurBlock(l) {
+    const e = l.eigene_spur;
+    const datum = (d) => (d ? d.slice(0, 10).split("-").reverse().join(".") : "–");
+    return `<div class="spur" style="margin:10px 0;padding:8px 10px;border:1px solid var(--divider-color);border-radius:8px">
+      ${e ? `<div><b>✅ Eigene Spur</b> – gilt als Loipe, andere Verläufe sind ausgeblendet</div>
+        <div class="klein">${String(e.km).replace(".", ",")} km · aufgezeichnet ${datum(e.aufgezeichnet)}${e.dauer_min ? ` (${e.dauer_min} min)` : ""} · hochgeladen ${datum(e.hochgeladen)}${e.runden > 1 ? ` · ${e.runden} Runden, eine übernommen` : ""}</div>` :
+        `<div class="klein">Ihr kennt den echten Verlauf? Lade eine GPX-Datei hoch (Strava: Aktivität → ⋯ → GPX exportieren, Garmin Connect: Zahnrad → In GPX exportieren). Sie gilt dann als die Loipe.</div>`}
+      <div style="margin-top:6px;display:flex;gap:6px;flex-wrap:wrap">
+        <button id="spurwahl">📤 ${e ? "Neue Spur hochladen" : "Eigene Spur hochladen (GPX)"}</button>
+        ${e ? `<button id="spurweg">Eigene Spur entfernen</button>` : ""}
+        <input type="file" id="spurdatei" accept=".gpx,application/gpx+xml,application/xml,text/xml" style="display:none">
+      </div>
+      <div id="spurvorschau"></div>
+    </div>`;
+  }
+
+  async _spurDatei(l, datei) {
+    const box = this._root.getElementById("spurvorschau");
+    if (!datei || !box) return;
+    box.innerHTML = `<div class="klein">Werte ${esc(datei.name)} aus …</div>`;
+    let text;
+    try {
+      text = await datei.text();
+      const v = await this._hass.callApi("POST", "langlauf_allgaeu/spur", { loipe: l.id, aktion: "vorschau", gpx: text });
+      const L = this._L;
+      this._hervorEbene.clearLayers();
+      const poly = L.polyline(v.c, { renderer: this._linienRenderer, color: "#d81b60", weight: 5, opacity: 0.95, interactive: false }).addTo(this._hervorEbene);
+      this._karte.fitBounds(poly.getBounds(), { maxZoom: 16, padding: [30, 30] });
+      box.innerHTML = `<div style="margin-top:8px"><b>Vorschau</b> (pink auf der Karte)
+        <div class="klein">${String(v.km).replace(".", ",")} km${v.gesamt_km !== v.km ? ` von ${String(v.gesamt_km).replace(".", ",")} km aufgezeichnet` : ""} · ${v.geschlossen ? "geschlossene Runde" : "Start und Ziel liegen auseinander"}${v.hoehe ? ` · ${profilText(v.hoehe)} (${v.hoehe.auf} Hm, gemessen)` : ""}</div>
+        <ul class="klein" style="margin:4px 0 6px 18px;padding:0">${v.hinweise.map((h) => `<li>${esc(h)}</li>`).join("")}</ul>
+        <button id="spurja">Als Loipe übernehmen</button> <button id="spurnein">Abbrechen</button></div>`;
+      box.querySelector("#spurnein").addEventListener("click", () => this._zeigeLoipe(l.id, false));
+      box.querySelector("#spurja").addEventListener("click", async () => {
+        box.querySelectorAll("button").forEach((b) => (b.disabled = true));
+        try {
+          await this._hass.callApi("POST", "langlauf_allgaeu/spur", { loipe: l.id, aktion: "speichern", gpx: text, datei: datei.name });
+          await this._neuLaden();
+          this._zeigeLoipe(l.id, true);
+        } catch (err) {
+          box.insertAdjacentHTML("beforeend", `<div class="warn">Speichern fehlgeschlagen: ${esc(err?.body?.message || err?.message || err)}</div>`);
+        }
+      });
+    } catch (err) {
+      box.innerHTML = `<div class="warn">${esc(err?.body?.message || err?.message || String(err))}</div>`;
+    }
+  }
+
+  async _spurLoeschen(l) {
+    await this._hass.callApi("POST", "langlauf_allgaeu/spur", { loipe: l.id, aktion: "loeschen" });
+    await this._neuLaden();
+    this._zeigeLoipe(l.id, true);
+  }
+
+  async _neuLaden() {
+    this._daten = await this._hass.callApi("GET", "langlauf_allgaeu/daten");
+    this._loipen = {};
+    for (const x of this._daten.loipen || []) this._loipen[x.id] = x;
+    this._geometrie = await this._hass.callApi("GET", "langlauf_allgaeu/geometrie");
+    this._filterZeichnen();
+    this._zeichnen();
+    this._standZeigen();
   }
 
   async _vorschlagBeantworten(l, antwort) {
@@ -718,12 +783,13 @@ class LanglaufKarteCard extends HTMLElement {
         <b>Startpunkt</b><span>${esc(l.startpunkt || "–")}</span>
         <b>Verortung</b><span>${GENAU_SYMBOL[l.genau] || ""} ${esc(l.genau_text)}${l.verortung_quelle ? `<div class="klein">${esc(l.verortung_quelle)}</div>` : ""}</span>
         <b>Entfernung</b><span>${l.entfernung_km != null ? `${Math.round(l.entfernung_km)} km Luftlinie` : "–"}</span>
-        <b>Strecke</b><span>${l.osm_abschnitte || (this._geometrie?.wege || []).some((w) => w.lp === l.id) ? `Verlauf auf der Karte gelb markiert${l.verlauf_bestaetigt ? " (OpenStreetMap-Loipe, von dir bestätigt)" : l.osm_ueber_lage ? " (OpenStreetMap-Loipe, über die Lage am Startpunkt zugeordnet)" : ""}` : "noch kein Verlauf zugeordnet"}</span>
+        <b>Strecke</b><span>${l.eigene_spur ? `✅ Eigene Spur, gilt als Loipe (${String(l.eigene_spur.km).replace(".", ",")} km)` : l.osm_abschnitte || (this._geometrie?.wege || []).some((w) => w.lp === l.id) ? `Verlauf auf der Karte gelb markiert${l.verlauf_bestaetigt ? " (OpenStreetMap-Loipe, von dir bestätigt)" : l.osm_ueber_lage ? " (OpenStreetMap-Loipe, über die Lage am Startpunkt zugeordnet)" : ""}` : "noch kein Verlauf zugeordnet"}</span>
         <b>Vertrauen</b><span>${prozent(l.vertrauen)}${l.entscheidende_quelle ? ` · entscheidend: ${esc(this._daten.quellen_namen?.[l.entscheidende_quelle] || l.entscheidende_quelle)}` : ""}</span>
         ${l.zuletzt_gespurt ? `<b>Zuletzt gespurt</b><span>${esc(datumText(l.zuletzt_gespurt).split(",")[0])} (laut Betreiber)</span>` : ""}
         <b>Herkunft</b><span>${esc(HERKUNFT[l.herkunft] || l.herkunft)}</span>
         ${loipenLinks(l, this._daten?.gebiete?.[l.gebiet]).length ? `<b>Links</b><span>${loipenLinks(l, this._daten?.gebiete?.[l.gebiet]).map((x) => `<a href="${esc(x.url)}" target="_blank" rel="noopener noreferrer">${esc(x.text)}</a>`).join(" · ")}</span>` : ""}
       </div>
+      ${this._spurBlock(l)}
       ${l.widerspruch?.length ? `<div class="warn">⚠️ Widersprüchliche Meldungen (${esc(l.widerspruch.map((q) => this._daten.quellen_namen?.[q] || q).join(", "))}) – Angaben unsicher.</div>` : ""}
       ${(l.meldungen || []).length ? `<h3 style="font-size:.95em;margin:12px 0 0">Meldungen aller Quellen</h3>
       <table><tr><th>Quelle</th><th>Skating</th><th>Klassisch</th><th>Gemeldet</th></tr>
@@ -748,6 +814,9 @@ class LanglaufKarteCard extends HTMLElement {
     el.querySelector("#vja")?.addEventListener("click", () => this._vorschlagBeantworten(l, true));
     el.querySelector("#vnein")?.addEventListener("click", () => this._vorschlagBeantworten(l, false));
     el.querySelector("#vweiter")?.addEventListener("click", () => this._naechsterVorschlag(lid));
+    el.querySelector("#spurwahl")?.addEventListener("click", () => el.querySelector("#spurdatei").click());
+    el.querySelector("#spurdatei")?.addEventListener("change", (e) => this._spurDatei(l, e.target.files?.[0]));
+    el.querySelector("#spurweg")?.addEventListener("click", () => this._spurLoeschen(l));
     const grenzen = this._hervorheben(lid);
     if (zoomen) {
       if (grenzen && l.lat != null) this._karte.fitBounds(grenzen.extend([l.lat, l.lon]), { maxZoom: 15, padding: [30, 30] });
