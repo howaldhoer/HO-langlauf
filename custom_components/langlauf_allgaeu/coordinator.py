@@ -996,7 +996,10 @@ class LanglaufCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             hat = {l["id"]: l for l in alle + neue}
             gruppen: dict[str, list] = {}
             for (q, strecke), ql in zip(agd_liste, q_liste):
-                gruppen.setdefault(zuo.get(q["id"]) or f"_neu_{q['id']}", []).append((q, strecke, ql["gebiete"]))
+                schluessel = zuo.get(q["id"]) or (
+                    f"_neu_{(ql['gebiete'] or ['?'])[0]}_{zf.technik_basis(q['name'])}" if ql["gebiete"] else f"_neu_{q['id']}"
+                )
+                gruppen.setdefault(schluessel, []).append((q, strecke, ql["gebiete"]))
 
             def neue_agd_loipe(q: dict, strecke, gkey: str) -> str:
                 lid = f"allgaeu__{q['id']}"
@@ -1047,10 +1050,16 @@ class LanglaufCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                     q, strecke, gebiete = teile[0]
                     if not gebiete or q["name"].lower().startswith(zubringer):
                         continue
+                    if len(teile) > 1:  # nur je Technik getrennt gemeldet -> eine Loipe
+                        q = {**q, "id": min(t[0]["id"] for t in teile), "name": " ".join(w for w in q["name"].split() if geo.normiere(w) not in zf._TECHNIK_WORTE),
+                             "skating": any(t[0].get("skating") for t in teile),
+                             "klassisch": any(t[0].get("klassisch") for t in teile)}
+                        strecke = next((t[1] for t in teile if t[1]), None)
                     lid = neue_agd_loipe(q, strecke, gebiete[0])
-                    meldungen[lid].append(einzel[0])
-                    self._allgaeu_ziel[q["id"]] = lid
-                    zuordnung_info.setdefault(lid, []).append(f"allgaeu.de: {q['name']}")
+                    meldungen[lid].append(zf.technik_kombiniert(einzel) if len(einzel) > 1 else einzel[0])
+                    for t in teile:
+                        self._allgaeu_ziel[t[0]["id"]] = lid
+                    zuordnung_info.setdefault(lid, []).append("allgaeu.de: " + ", ".join(t[0]["name"] for t in teile))
                 elif len(teile) == 1:
                     q = teile[0][0]
                     meldungen.setdefault(ziel, []).append(einzel[0])

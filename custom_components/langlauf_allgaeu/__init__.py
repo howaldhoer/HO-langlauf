@@ -106,6 +106,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: LanglaufConfigEntry) -> 
             await coordinator.async_status_aktualisieren()
         if coordinator.geometrie_faellig():
             await coordinator.async_geometrie_aktualisieren()
+        await coordinator.async_allgaeu_strecken()
         await coordinator.async_startpunkte()
 
     entry.async_create_background_task(hass, _start(), f"{DOMAIN}_start")
