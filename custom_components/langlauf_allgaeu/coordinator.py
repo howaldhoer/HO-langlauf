@@ -1881,8 +1881,13 @@ class LanglaufCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             for lid, e in eigene.items():
                 wege.append({"id": f"ei{lid}", "n": e.get("titel") or "Eigene Spur", "g": None, "c": e["c"],
                              "lp": lid, "q": "eigene"})
+        loipen_a = (getattr(self, "auswertung", None) or {}).get("loipen") or {}
         for w in wege:  # eigene Technik-Angabe bestimmt die Strichart
             t = self.technik_eigen(w.get("lp")) if w.get("lp") else None
+            if not t and w.get("q") == "eigene" and w["lp"] in loipen_a:
+                la_ = loipen_a[w["lp"]]
+                t = {"skating": bool(la_.get("skating_km") or la_.get("hat_skating")),
+                     "klassisch": bool(la_.get("klassisch_km") or la_.get("hat_klassisch"))}
             if t:
                 w["g"] = "+".join(x for x, an in (("classic", t.get("klassisch")), ("skating", t.get("skating"))) if an) or None
         return wege
