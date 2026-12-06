@@ -270,10 +270,11 @@ class EmpfehlungSensor(_Basis):
 
     @property
     def extra_state_attributes(self) -> dict[str, Any]:
-        top = self.coordinator.empfehlungen(10)
+        top = [t for t in self.coordinator.empfehlungen(10) if t["punkte"] >= 30]
         return {
             "punkte": top[0]["punkte"] if top else 0,
             "stufe": top[0]["stufe"] if top else None,
             "top": top,
             "anzahl_gut_oder_besser": sum(1 for t in top if t["punkte"] >= 50),
+            "ausblick": self.coordinator.schnee_ausblick(),
         }

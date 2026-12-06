@@ -1457,6 +1457,27 @@ class LanglaufCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             if (l.get("empfehlung") or {}).get("punkte", 0) > 0
         ]
 
+    def schnee_ausblick(self, max_km: float = 60, anzahl: int = 8) -> list[dict]:
+        """Gebiete (bis max_km Luftlinie), in denen in den nächsten Tagen nennenswert Schnee kommt."""
+        erg = []
+        for k, w in ((self.daten.get("wetter") or {}).get("gebiete") or {}).items():
+            g = self.daten["gebiete"].get(k, {})
+            d = g.get("entfernung_km")
+            if d is None or d > max_km:
+                continue
+            tage = [p for p in w.get("prognose", []) if p["tag"] != "heute" and (p.get("schnee_cm") or 0) >= 3]
+            if not tage:
+                continue
+            summe = round(sum(p["schnee_cm"] for p in tage))
+            erg.append({
+                "gebiet": g.get("name", k),
+                "entfernung_km": d,
+                "schnee_cm": summe,
+                "tage": ", ".join(f"{p['tag']} {p['schnee_cm']:.0f} cm" for p in tage),
+                "schneehoehe_jetzt_cm": w.get("schneehoehe_cm"),
+            })
+        return sorted(erg, key=lambda x: -x["schnee_cm"])[:anzahl]
+
     def gebiet_status(self, key: str) -> dict[str, Any]:
         a = getattr(self, "auswertung", {}).get("gebiete", {}).get(key)
         m = self.daten["meldungen"].get(key, {}).get(QUELLE_LA)
