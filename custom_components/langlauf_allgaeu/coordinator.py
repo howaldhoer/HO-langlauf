@@ -869,7 +869,10 @@ class LanglaufCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             self._gpx_laeuft = False
 
     def touren_faellig(self) -> bool:
-        stand = (self.daten.get("touren") or {}).get("stand")
+        t = self.daten.get("touren") or {}
+        stand = t.get("stand")
+        if t.get("liste") and "beschreibung" not in t["liste"][0]:
+            return True  # ältere Fassung ohne Beschreibungen: einmal neu einlesen
         return not stand or (dt_util.utcnow() - dt_util.parse_datetime(stand)).days >= 30
 
     async def async_touren_aktualisieren(self) -> None:
@@ -1083,6 +1086,14 @@ class LanglaufCoordinator(DataUpdateCoordinator[dict[str, Any]]):
 
     MAX_SPUREN = 10
 
+    @staticmethod
+    def _info_setzen(l: dict, tour: dict) -> None:
+        """Kurzbeschreibung, Anfahrt und Parken einer allgaeu.de-Tour an die Loipe hängen."""
+        if l.get("info_quelle") or not (tour.get("beschreibung") or tour.get("anfahrt") or tour.get("parken")):
+            return
+        l["info_quelle"] = {k: tour.get(k) for k in ("beschreibung", "anfahrt", "parken")}
+        l["info_quelle"].update(quelle="allgaeu.de", url=tour.get("url"), tour=tour.get("name"))
+
     def spur_aktiv(self, lid: str) -> dict | None:
         v = ((getattr(self, "spuren", None) or {}).get("loipen", {}).get(lid) or {}).get("versionen") or []
         return v[0] if v else None
@@ -1121,9 +1132,16 @@ class LanglaufCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 felder += ["hoehe", "schwierigkeit"]
             versionen = self.spuren["loipen"][l["id"]]["versionen"]
             l["eigene_spur"] = {k: e.get(k) for k in ("km", "runden", "aufgezeichnet", "dauer_min", "hochgeladen", "hinweise", "datei")}
-            l["eigene_spur"]["verlauf"] = [{k: v.get(k) for k in ("km", "aufgezeichnet", "hochgeladen", "datei", "runden")} for v in versionen]
+            l["eigene_spur"]["laeufer"] = e.get("laeufer") or []
+            l["eigene_spur"]["verlauf"] = [{k: v.get(k) for k in ("km", "aufgezeichnet", "hochgeladen", "datei", "runden", "laeufer")} for v in versionen]
         if t:
             l["technik_eigen"] = t
+        notiz = (self.spuren["loipen"].get(l["id"]) or {}).get("notiz")
+        if notiz:
+            l["eigene_notiz"] = notiz
+        laeufer = sorted({n for v in (self.spuren["loipen"].get(l["id"]) or {}).get("versionen", []) for n in (v.get("laeufer") or [])})
+        if laeufer:
+            l["gelaufen_von"] = laeufer
         l["eigene_felder"] = felder
 
     # ------------------------------------------------------------ eigene Spuren
@@ -1138,8 +1156,9 @@ class LanglaufCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 e["hinweise"].append(f"Achtung: Spur liegt {naechst:.1f} km vom bisherigen Startpunkt entfernt – richtige Loipe?")
         return e
 
-    async def async_spur_speichern(self, lid: str, text: str, dateiname: str | None) -> dict:
+    async def async_spur_speichern(self, lid: str, text: str, dateiname: str | None, laeufer: list | None = None) -> dict:
         e = await self.async_spur_vorschau(lid, text)
+        e["laeufer"] = [str(n)[:40] for n in (laeufer or [])][:6]
         e.update(hochgeladen=dt_util.utcnow().isoformat(), datei=(dateiname or "")[:120],
                  titel=f"Eigene Spur ({e['km']:.1f} km)".replace(".", ","))
         eintrag = self.spuren.setdefault("loipen", {}).setdefault(lid, {})
@@ -1167,6 +1186,20 @@ class LanglaufCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         self._auswerten()
         self._melden()
         self.hass.async_create_background_task(self._nach_spur(), f"{DOMAIN}_spur_nachlauf")
+
+    async def async_notiz_setzen(self, lid: str, text: str | None) -> None:
+        """Eigene Infos zur Loipe (freier Text)."""
+        text = (text or "").strip()[:2000]
+        eintrag = self.spuren.setdefault("loipen", {}).setdefault(lid, {"versionen": []})
+        if text:
+            eintrag["notiz"] = text
+        else:
+            eintrag.pop("notiz", None)
+            if not eintrag.get("versionen") and not eintrag.get("technik"):
+                self.spuren["loipen"].pop(lid)
+        await self._spuren_store.async_save(self.spuren)
+        self._auswerten()
+        self._melden()
 
     async def async_technik_setzen(self, lid: str, skating: bool | None, klassisch: bool | None) -> None:
         """Eigene Angabe, welche Technik gespurt wird (None/None = zurück zu den Quellen)."""
@@ -1630,6 +1663,7 @@ class LanglaufCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                     if all(x["url"] != url for x in links):
                         links.append({"text": text, "url": url})
                 zuordnung_info.setdefault(lid, []).append(f"Verlauf: allgaeu.de-Tour „{t['name']}“ (Outdooractive {t['oa_id']})")
+                self._info_setzen(ziel_l, t)
                 if ziel_l.get("genau") in ("ortsmitte", "ortsteil", None):
                     ziel_l.update(lat=t["lat"], lon=t["lon"], genau="startpunkt",
                                   verortung_quelle="Startpunkt der Tour auf allgaeu.de")
@@ -1640,6 +1674,9 @@ class LanglaufCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             if ziel_l is None:
                 continue
             url = f"https://www.outdooractive.com/de/r/{z['oa']}"
+            tour = {str(t["oa_id"]): t for t in (self.daten.get("touren") or {}).get("liste", [])}.get(str(z["oa"]))
+            if tour:
+                self._info_setzen(ziel_l, tour)
             links = ziel_l.setdefault("links", [])
             community = z.get("stufe") == "community"
             if all(x["url"] != url for x in links):

@@ -162,7 +162,7 @@ function profilText(h, lang) {
 
 class LanglaufKarteCard extends HTMLElement {
   setConfig(config) {
-    this._config = { hoehe: "calc(100vh - 120px)", ...config };
+    this._config = { hoehe: "calc(100vh - 120px)", laeufer: ["Luca", "Lisa"], ...config };
   }
   getCardSize() {
     return 12;
@@ -492,6 +492,35 @@ class LanglaufKarteCard extends HTMLElement {
   }
 
   // ------------------------------------------------------------ eigene Spur
+  _infoBlock(l) {
+    const q = l.info_quelle;
+    const text = q?.beschreibung || l.beschreibung;
+    return `<div class="info" style="margin:10px 0">
+      <h3 style="font-size:.95em;margin:0 0 4px">Über die Loipe</h3>
+      <div id="notizanzeige">${l.eigene_notiz
+        ? `<div style="white-space:pre-wrap;padding:6px 8px;border-left:3px solid var(--primary-color);background:var(--secondary-background-color);border-radius:0 6px 6px 0">${esc(l.eigene_notiz)}</div>
+           <div class="klein" style="margin-top:2px">Eigene Infos · <a href="#" id="notizbearbeiten">bearbeiten</a></div>`
+        : `<a href="#" id="notizbearbeiten" class="klein">✏️ Eigene Infos hinzufügen (Parken, Einkehr, Tipps …)</a>`}</div>
+      ${text ? `<div style="margin-top:6px">${esc(text)}</div>` : ""}
+      ${q?.anfahrt || q?.parken ? `<div class="raster" style="margin-top:4px">${q.anfahrt ? `<b>Anfahrt</b><span>${esc(q.anfahrt)}</span>` : ""}${q.parken ? `<b>Parken</b><span>${esc(q.parken)}</span>` : ""}</div>` : ""}
+      ${q ? `<div class="klein">Text: <a href="${esc(q.url)}" target="_blank" rel="noopener noreferrer">allgaeu.de${q.tour ? ` – ${esc(q.tour)}` : ""}</a></div>` : text ? `<div class="klein">Text: loipen-allgaeu.de</div>` : ""}
+      ${!text && !l.eigene_notiz ? `<div class="klein" style="margin-top:4px">Keine Beschreibung in den Quellen gefunden.</div>` : ""}
+    </div>`;
+  }
+
+  _notizBearbeiten(l) {
+    const box = this._root.getElementById("notizanzeige");
+    box.innerHTML = `<textarea id="notiztext" rows="5" maxlength="2000" style="width:100%;box-sizing:border-box;font:inherit;padding:6px;border:1px solid var(--divider-color);border-radius:6px;background:var(--card-background-color);color:var(--primary-text-color)" placeholder="z. B. Parken am Sportplatz kostenlos, Einstieg hinter dem Bauhof, Flutlicht bis 21 Uhr …">${esc(l.eigene_notiz || "")}</textarea>
+      <button id="notizja">Speichern</button> <button id="notiznein">Abbrechen</button>`;
+    box.querySelector("#notiztext").focus();
+    box.querySelector("#notiznein").addEventListener("click", () => this._zeigeLoipe(l.id, false));
+    box.querySelector("#notizja").addEventListener("click", async () => {
+      await this._hass.callApi("POST", "langlauf_allgaeu/spur", { loipe: l.id, aktion: "notiz", text: box.querySelector("#notiztext").value });
+      await this._neuLaden();
+      this._zeigeLoipe(l.id, false);
+    });
+  }
+
   _spurBlock(l) {
     const e = l.eigene_spur;
     const t = l.technik_eigen;
@@ -500,7 +529,7 @@ class LanglaufKarteCard extends HTMLElement {
     const verlauf = e?.verlauf || [];
     return `<div class="spur" style="margin:10px 0;padding:8px 10px;border:1px solid var(--divider-color);border-radius:8px">
       ${e ? `<div><b>✅ Eigene Spur</b> – gilt als Loipe, andere Verläufe sind ausgeblendet</div>
-        <div class="klein">${kmT(e.km)} km · aufgezeichnet ${datum(e.aufgezeichnet)}${e.dauer_min ? ` (${e.dauer_min} min)` : ""} · hochgeladen ${datum(e.hochgeladen)}${e.runden > 1 ? ` · ${e.runden} Runden, eine übernommen` : ""}</div>` :
+        <div class="klein">${kmT(e.km)} km · aufgezeichnet ${datum(e.aufgezeichnet)}${e.dauer_min ? ` (${e.dauer_min} min)` : ""} · hochgeladen ${datum(e.hochgeladen)}${e.runden > 1 ? ` · ${e.runden} Runden, eine übernommen` : ""}${e.laeufer?.length ? ` · gelaufen von ${esc(e.laeufer.join(" & "))}` : ""}</div>` :
         `<div class="klein">Ihr kennt den echten Verlauf? Lade eine GPX-Datei hoch (Strava: Aktivität → ⋯ → GPX exportieren, Garmin Connect: Zahnrad → In GPX exportieren). Sie gilt dann als die Loipe.</div>`}
       <div style="margin-top:6px;display:flex;gap:6px;flex-wrap:wrap">
         <button id="spurwahl">📤 ${e ? "Neue Spur hochladen" : "Eigene Spur hochladen (GPX)"}</button>
@@ -514,7 +543,7 @@ class LanglaufKarteCard extends HTMLElement {
         ${t ? `<a href="#" id="tzurueck" class="klein">Angabe löschen (wieder laut Quellen)</a>` : `<span class="klein">derzeit laut Quellen</span>`}
       </div>
       ${verlauf.length ? `<details style="margin-top:8px"><summary class="klein">Hochgeladene Spuren (${verlauf.length} von max. 10, die neueste gilt)</summary>
-        <table style="margin-top:4px">${verlauf.map((v, i) => `<tr><td>${i === 0 ? "✅" : ""}</td><td>${datum(v.aufgezeichnet)}</td><td>${kmT(v.km)} km</td>
+        <table style="margin-top:4px">${verlauf.map((v, i) => `<tr><td>${i === 0 ? "✅" : ""}</td><td>${datum(v.aufgezeichnet)}${v.laeufer?.length ? `<div class="klein">${esc(v.laeufer.join(" & "))}</div>` : ""}</td><td>${kmT(v.km)} km</td>
           <td class="klein">hochgeladen ${datum(v.hochgeladen)}${v.datei ? `<br>${esc(v.datei)}` : ""}</td>
           <td><button data-spurloeschen="${esc(v.hochgeladen)}" title="Diese Spur löschen">🗑</button></td></tr>`).join("")}</table>
         <div class="klein">Löschst du die aktuelle Spur, gilt die nächstjüngere. Ohne Spur gelten wieder die offiziellen Daten.</div></details>` : ""}
@@ -546,12 +575,15 @@ class LanglaufKarteCard extends HTMLElement {
       box.innerHTML = `<div style="margin-top:8px"><b>Vorschau</b> (pink auf der Karte)
         <div class="klein">${String(v.km).replace(".", ",")} km${v.gesamt_km !== v.km ? ` von ${String(v.gesamt_km).replace(".", ",")} km aufgezeichnet` : ""} · ${v.geschlossen ? "geschlossene Runde" : "Start und Ziel liegen auseinander"}${v.hoehe ? ` · ${profilText(v.hoehe)} (${v.hoehe.auf} Hm, gemessen)` : ""}</div>
         <ul class="klein" style="margin:4px 0 6px 18px;padding:0">${v.hinweise.map((h) => `<li>${esc(h)}</li>`).join("")}</ul>
+        <div style="margin:4px 0 8px"><span class="klein">Wer war laufen?</span>
+          ${(this._config.laeufer || []).map((n) => `<label style="margin-left:10px"><input type="checkbox" class="laeufer" value="${esc(n)}"> ${esc(n)}</label>`).join("")}</div>
         <button id="spurja">Als Loipe übernehmen</button> <button id="spurnein">Abbrechen</button></div>`;
       box.querySelector("#spurnein").addEventListener("click", () => this._zeigeLoipe(l.id, false));
       box.querySelector("#spurja").addEventListener("click", async () => {
         box.querySelectorAll("button").forEach((b) => (b.disabled = true));
         try {
-          await this._hass.callApi("POST", "langlauf_allgaeu/spur", { loipe: l.id, aktion: "speichern", gpx: text, datei: datei.name });
+          const laeufer = [...box.querySelectorAll(".laeufer:checked")].map((c) => c.value);
+          await this._hass.callApi("POST", "langlauf_allgaeu/spur", { loipe: l.id, aktion: "speichern", gpx: text, datei: datei.name, laeufer });
           await this._neuLaden();
           this._zeigeLoipe(l.id, true);
         } catch (err) {
@@ -912,6 +944,7 @@ class LanglaufKarteCard extends HTMLElement {
               <div style="flex:1">
                 <div class="name">${esc(l.titel)}</div>
                 <div class="klein">${hatSk(l) ? `Skating ${kmL(l.skating_km)}` : "nur klassisch"}${hatKl(l) ? ` · Klassisch ${kmL(l.klassisch_km)}` : ""}${l.schwierigkeit ? ` · ${esc(l.schwierigkeit)}` : ""}${l.hoehe?.stufe ? ` · ${profilText(l.hoehe)}` : ""}${l.sonne?.stufe ? ` · ${sonneText(l.sonne)}` : ""}</div>
+                ${l.gelaufen_von?.length ? `<div class="klein">👣 gelaufen: ${esc(l.gelaufen_von.join(", "))}</div>` : ""}
                 <div class="klein">${l.entfernung_km != null ? `${Math.round(l.entfernung_km)} km Luftlinie · ` : ""}<span title="${esc(l.genau_text)}">${GENAU_SYMBOL[l.genau] || ""} ${l.genau === "ortsmitte" ? "Start ungefähr (Ortsmitte)" : l.genau === "ortsteil" ? "Start ungefähr (Ortsteil)" : "Start bekannt"}</span></div>
               </div>
               <span class="badge" style="background:${FARBE[l.status]};opacity:${l.vertrauen >= 0.7 ? 1 : 0.7}" title="Vertrauen ${prozent(l.vertrauen)}">${l.widerspruch?.length ? "⚠️ " : ""}${esc(l.status_text)}</span>
@@ -1032,6 +1065,7 @@ class LanglaufKarteCard extends HTMLElement {
         <b>Herkunft</b><span>${esc(HERKUNFT[l.herkunft] || l.herkunft)}</span>
         ${loipenLinks(l, this._daten?.gebiete?.[l.gebiet]).length ? `<b>Links</b><span>${loipenLinks(l, this._daten?.gebiete?.[l.gebiet]).map((x) => `<a href="${esc(x.url)}" target="_blank" rel="noopener noreferrer">${esc(x.text)}</a>`).join(" · ")}</span>` : ""}
       </div>
+      ${this._infoBlock(l)}
       ${this._spurBlock(l)}
       ${l.widerspruch?.length ? `<div class="warn">⚠️ Widersprüchliche Meldungen (${esc(l.widerspruch.map((q) => this._daten.quellen_namen?.[q] || q).join(", "))}) – Angaben unsicher.</div>` : ""}
       ${(l.meldungen || []).length ? `<h3 style="font-size:.95em;margin:12px 0 0">Meldungen aller Quellen</h3>
@@ -1044,7 +1078,6 @@ class LanglaufKarteCard extends HTMLElement {
             <td>${esc(datumText(m.gemeldet_am))}<div class="klein">${esc(alterText(m.alter_h))}</div></td></tr>`
         )
         .join("")}</table>` : `<div class="klein" style="margin-top:8px">Keine Meldung aus einer Quelle.</div>`}
-      ${l.beschreibung ? `<div class="klein" style="margin:6px 0">${esc(l.beschreibung)}</div>` : ""}
       ${this._wetterBlock(g)}
       <h3 style="font-size:.95em;margin:12px 0 0">Gebiet ${esc(g.name)} (loipen-allgaeu.de)</h3>
       ${this._gebietBlock(g)}
@@ -1060,6 +1093,10 @@ class LanglaufKarteCard extends HTMLElement {
     el.querySelector("#spurwahl")?.addEventListener("click", () => el.querySelector("#spurdatei").click());
     el.querySelector("#spurdatei")?.addEventListener("change", (e) => this._spurDatei(l, e.target.files?.[0]));
     el.querySelectorAll("[data-spurloeschen]").forEach((b) => b.addEventListener("click", () => this._spurLoeschen(l, b.dataset.spurloeschen)));
+    el.querySelector("#notizbearbeiten")?.addEventListener("click", (ev) => {
+      ev.preventDefault();
+      this._notizBearbeiten(l);
+    });
     el.querySelector("#tsk")?.addEventListener("change", () => this._technik(l, false));
     el.querySelector("#tkl")?.addEventListener("change", () => this._technik(l, false));
     el.querySelector("#tzurueck")?.addEventListener("click", (ev) => {

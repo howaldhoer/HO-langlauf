@@ -71,6 +71,9 @@ class LanglaufSpurView(HomeAssistantView):
             if aktion == "loeschen":
                 await c.async_spur_loeschen(lid, daten.get("hochgeladen"))
                 return self.json({"ok": True})
+            if aktion == "notiz":
+                await c.async_notiz_setzen(lid, daten.get("text"))
+                return self.json({"ok": True})
             if aktion == "technik":
                 await c.async_technik_setzen(lid, daten.get("skating"), daten.get("klassisch"))
                 return self.json({"ok": True})
@@ -80,7 +83,8 @@ class LanglaufSpurView(HomeAssistantView):
             if aktion == "vorschau":
                 return self.json(await c.async_spur_vorschau(lid, text))
             if aktion == "speichern":
-                return self.json(await c.async_spur_speichern(lid, text, daten.get("datei")))
+                laeufer = daten.get("laeufer")
+                return self.json(await c.async_spur_speichern(lid, text, daten.get("datei"), laeufer if isinstance(laeufer, list) else None))
         except ValueError as err:
             return self.json_message(str(err), 400)
         return self.json_message("Unbekannte Aktion", 400)

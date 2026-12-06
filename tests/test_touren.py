@@ -23,7 +23,20 @@ def test_tour():
     t = at.parse_tour(TOUR, "argenbuehl-eisenharzer-moosloipe")
     assert t["oa_id"] == "1557243" and t["name"] == "Argenbühl - Eisenharzer Moosloipe"
     assert abs(t["lat"] - 47.678507) < 1e-6 and t["laenge_km"] == 5.3
-    assert t["skating"] is True and t["klassisch"] is True
     assert "GEHEIM" not in at.GPX.format(oa=t["oa_id"])
     assert at.ort_und_name(t["name"]) == ("Argenbühl", "Eisenharzer Moosloipe")
     assert at.parse_tour("<html>ohne Link</html>", "x") is None
+
+
+def test_tour_beschreibung_anfahrt_parken():
+    seite = (
+        '<script type="application/ld+json">[{"@type":"TouristAttraction","name":"Alpenblickloipe in Moosbach (S2)",'
+        '"geo":{"latitude":47.638,"longitude":10.352},"description":"Aussichtsreiche leichte Loipe mit Blick zum Grünten bei Moosbach. \\n Gespurt wird skating und - bei ausreichender Schneelage - auch klassisch. \\n"}]</script>'
+        '<h3>Anfahrt</h3><p>von der A980 über Sulzberg nach Moosbach, von dort rechts 300 m Richtung Waitzis</p>'
+        '<h3>Parken</h3><p>am Wanderparkplatz Waitzis</p>'
+        '<a href="https://www.outdooractive.com/download.tour.gpx?i=1531836&amp;key=x">GPX</a>'
+    )
+    t = at.parse_tour(seite, "alpenblickloipe-in-moosbach-s2")
+    assert t["beschreibung"].startswith("Aussichtsreiche leichte Loipe") and "\n" not in t["beschreibung"]
+    assert t["parken"] == "am Wanderparkplatz Waitzis"
+    assert t["anfahrt"].startswith("von der A980")

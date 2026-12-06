@@ -31,6 +31,24 @@ def parse_liste(seite: str) -> list[str]:
     return list(dict.fromkeys(_SLUG.findall(seite)))
 
 
+def _kurz(text: str | None, max_zeichen: int) -> str | None:
+    """HTML/Leerraum entfernen und auf ganze Sätze kürzen."""
+    if not text:
+        return None
+    t = html_lib.unescape(re.sub(r"<[^>]+>", " ", text))
+    t = re.sub(r"\s+", " ", t).strip()
+    if len(t) <= max_zeichen:
+        return t or None
+    schnitt = t[:max_zeichen]
+    satz = max(schnitt.rfind(". "), schnitt.rfind("! "), schnitt.rfind("? "))
+    return (schnitt[: satz + 1] if satz > max_zeichen * 0.5 else schnitt.rsplit(" ", 1)[0] + " …").strip()
+
+
+def _abschnitt(seite: str, titel: str) -> str | None:
+    m = re.search(rf"<h3>\s*{titel}\s*</h3>\s*<p>(.*?)</p>", seite, re.S | re.I)
+    return _kurz(m.group(1), 250) if m else None
+
+
 def parse_tour(seite: str, slug: str) -> dict | None:
     """Tourenseite -> {slug, name, lat, lon, oa_id, laenge_km, skating, klassisch}."""
     oa = _OA.search(seite)
@@ -64,6 +82,9 @@ def parse_tour(seite: str, slug: str) -> dict | None:
         "skating": ("skating" in t) if t else None,
         "klassisch": ("klassisch" in t) if t else None,
         "url": TOUR.format(slug=slug),
+        "beschreibung": _kurz(beschreibung, 400),
+        "anfahrt": _abschnitt(seite, "Anfahrt"),
+        "parken": _abschnitt(seite, "Parken"),
     }
 
 
