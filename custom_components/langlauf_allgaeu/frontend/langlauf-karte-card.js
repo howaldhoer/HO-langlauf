@@ -156,7 +156,9 @@ function grundkarten(L) {
           const px = d.data;
           let weiss = 0;
           for (let i = 0; i < px.length; i += 4) {
-            if (px[i] >= 250 && px[i + 1] >= 250 && px[i + 2] >= 250) {
+            const r = px[i], gr = px[i + 1], b = px[i + 2];
+            // Weiß inkl. JPEG-Saum an der Grenze (hell und farblos)
+            if (r >= 236 && gr >= 236 && b >= 236 && Math.max(r, gr, b) - Math.min(r, gr, b) < 14) {
               px[i + 3] = 0;
               weiss++;
             }
