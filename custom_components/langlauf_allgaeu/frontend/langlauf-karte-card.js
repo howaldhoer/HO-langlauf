@@ -254,7 +254,7 @@ function profilText(h, lang) {
 
 class LanglaufKarteCard extends HTMLElement {
   setConfig(config) {
-    this._config = { hoehe: "calc(100vh - 120px)", laeufer: ["Luca", "Lisa"], ...config };
+    this._config = { hoehe: "calc(100vh - 120px)", laeufer: ["Luca", "Lisa"], zurueck: "/dashboard-tablet/0", ...config };
   }
   getCardSize() {
     return 12;
@@ -358,6 +358,7 @@ class LanglaufKarteCard extends HTMLElement {
       </style>
       <ha-card>
         <div class="kopf">
+          ${this._config.zurueck ? `<button class="knopf" id="heim" title="Zurück zum HomeHub">⬅ HomeHub</button>` : ""}
           <span class="titel">⛷️ Langlauf Allgäu</span>
           <span class="stand" id="stand">lädt …</span>
           <button class="knopf" id="klappe" title="Suche und Filter ein-/ausblenden">🔍 Suche & Filter ▾</button>
@@ -379,6 +380,10 @@ class LanglaufKarteCard extends HTMLElement {
       </ha-card>`;
     this._root = root;
     root.getElementById("aktualisieren").addEventListener("click", () => this._abrufen());
+    root.getElementById("heim")?.addEventListener("click", () => {
+      history.pushState(null, "", this._config.zurueck);
+      window.dispatchEvent(new CustomEvent("location-changed"));
+    });
     root.getElementById("tagebuchknopf").addEventListener("click", () => this._zeigeTagebuch());
     const tbAusLink = () => {
       if (location.hash === "#tagebuch" && this._daten) {
@@ -1750,8 +1755,10 @@ class LanglaufTagebuchCard extends HTMLElement {
   setConfig(config) {
     this._config = {
       laeufer: ["Luca", "Lisa"],
-      farben: { Luca: "#2a6fdb", Lisa: "#e0457b" },
+      farben: { Luca: "#2196f3", Lisa: "#4caf50" },
+      personen: {},
       karte_pfad: "karte",
+      zurueck: "/dashboard-tablet/0",
       ...config,
     };
   }
@@ -1775,7 +1782,15 @@ class LanglaufTagebuchCard extends HTMLElement {
   }
 
   _farbe(p, i) {
-    return this._config.farben?.[p] || ["#2a6fdb", "#e0457b", "#2e9d4f", "#f4b400"][i % 4];
+    return this._config.farben?.[p] || ["#2196f3", "#4caf50", "#e0457b", "#f4b400"][i % 4];
+  }
+  _bild(p) {
+    const id = this._config.personen?.[p] || `person.${String(p).toLowerCase()}`;
+    return this._hass?.states?.[id]?.attributes?.entity_picture || null;
+  }
+  _avatar(p, f) {
+    const b = this._bild(p);
+    return b ? `<img class="kreis" src="${esc(b)}" alt="" style="border:2px solid ${f}">` : `<span class="kreis">${esc(p[0] || "?")}</span>`;
   }
 
   async _laden(still) {
@@ -1875,9 +1890,9 @@ class LanglaufTagebuchCard extends HTMLElement {
       const vorsprung = Math.abs(kz[a].km - kz[b].km);
       return `<div class="block">
         <div class="duellkopf">
-          <div class="pers" style="--f:${fa}"><span class="kreis">${esc(a[0] || "?")}</span>${esc(a)}</div>
+          <div class="pers" style="--f:${fa}">${this._avatar(a, fa)}${esc(a)}</div>
           <div class="vs">vs.</div>
-          <div class="pers rechts" style="--f:${fb}">${esc(b)}<span class="kreis">${esc(b[0] || "?")}</span></div>
+          <div class="pers rechts" style="--f:${fb}">${esc(b)}${this._avatar(b, fb)}</div>
         </div>
         <div class="fuehrung">${fuehrt ? `🏆 <b style="color:${this._farbe(fuehrt, zwei.indexOf(fuehrt))}">${esc(fuehrt)}</b> führt mit ${zahl(vorsprung)} km Vorsprung` : liste.length ? "🤝 Gleichstand" : "Die Saison wartet noch auf den ersten Schnee ❄️"}</div>
         ${zeilen.map(([titel, wert, fmt]) => {
@@ -1954,7 +1969,8 @@ class LanglaufTagebuchCard extends HTMLElement {
     const best = `<div class="block"><h3>🥇 Bestleistungen</h3><div class="bestraster">${personen.map((p, i) => {
       const z = kz[p], f = this._farbe(p, i);
       const zeile = (sym, titel, e, wert) => `<div class="best"><span>${sym}</span><div><div class="klein">${titel}</div>${e ? `<b>${wert}</b><div class="klein">${datum(e.datum)}${e.loipe ? ` · ${esc(loipeName(e.loipe, e))}` : ""}</div>` : `<span class="klein">noch offen</span>`}</div></div>`;
-      return `<div class="bestkarte" style="border-top:4px solid ${f}"><b style="color:${f}">${esc(p)}</b>
+      const bild = this._bild(p);
+      return `<div class="bestkarte" style="border-top:4px solid ${f}"><b style="color:${f};display:flex;align-items:center;gap:6px">${bild ? `<img src="${esc(bild)}" alt="" style="width:24px;height:24px;border-radius:50%;object-fit:cover">` : ""}${esc(p)}</b>
         ${zeile("📏", "Längste Tour", z.laengste, z.laengste ? `${zahl(z.laengste.km)} km` : "")}
         ${zeile("⛰️", "Meiste Höhenmeter", z.meisteHm, z.meisteHm ? `${zahl(z.meisteHm.hm_auf, 0)} Hm` : "")}
         ${zeile("⚡", "Schnellste Einheit (ab 5 km)", z.schnellste, z.schnellste ? `${zahl(z.schnellste.tempo)} km/h` : "")}</div>`;
@@ -1978,6 +1994,7 @@ class LanglaufTagebuchCard extends HTMLElement {
 
     const sync = tb.sync || {};
     const kopf = `<div class="kopf">
+      ${this._config.zurueck ? `<button id="heim" title="Zurück zum HomeHub">⬅ HomeHub</button>` : ""}
       <div class="titel">📒 Langlauf-Tagebuch</div>
       <select id="saison">${saisons.map((x) => `<option ${x === s ? "selected" : ""}>Saison ${esc(x)}</option>`).join("")}</select>
       <div class="uhren">${(tb.konten || []).length ? `⌚ ${tb.konten.map((k) => esc(k)).join(" · ")} verbunden${sync.letzter_versuch ? ` · Abgleich ${esc(datumText(sync.letzter_versuch))}` : ""}${sync.fehler ? ` · ⚠️ ${esc(sync.fehler)}` : ""}` : "⌚ keine Uhr verbunden"}</div>
@@ -2002,7 +2019,7 @@ class LanglaufTagebuchCard extends HTMLElement {
       .klein { font-size:.8em; color:var(--secondary-text-color); }
       .duellkopf { display:flex; align-items:center; justify-content:space-between; font-size:1.25em; font-weight:700; }
       .pers { display:flex; align-items:center; gap:8px; color:var(--f); }
-      .kreis { width:38px; height:38px; border-radius:50%; background:var(--f); color:#fff; display:inline-flex; align-items:center; justify-content:center; font-size:.9em; }
+      .kreis { width:44px; height:44px; border-radius:50%; background:var(--f); color:#fff; display:inline-flex; align-items:center; justify-content:center; font-size:.9em; object-fit:cover; box-sizing:border-box; }
       .vs { color:var(--secondary-text-color); font-size:.8em; font-weight:500; }
       .fuehrung { text-align:center; margin:8px 0 10px; font-size:.95em; }
       .zeile { display:grid; grid-template-columns: 90px 1fr 90px; align-items:center; gap:8px; margin:7px 0; }
@@ -2053,6 +2070,10 @@ class LanglaufTagebuchCard extends HTMLElement {
       } finally {
         this._laden(true);
       }
+    });
+    this._root.getElementById("heim")?.addEventListener("click", () => {
+      history.pushState(null, "", this._config.zurueck);
+      window.dispatchEvent(new CustomEvent("location-changed"));
     });
     this._root.getElementById("zurkarte").addEventListener("click", () => {
       const basis = location.pathname.split("/").slice(0, 2).join("/");
