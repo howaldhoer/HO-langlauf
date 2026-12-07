@@ -380,6 +380,14 @@ class LanglaufKarteCard extends HTMLElement {
     this._root = root;
     root.getElementById("aktualisieren").addEventListener("click", () => this._abrufen());
     root.getElementById("tagebuchknopf").addEventListener("click", () => this._zeigeTagebuch());
+    const tbAusLink = () => {
+      if (location.hash === "#tagebuch" && this._daten) {
+        history.replaceState(null, "", location.pathname);
+        this._zeigeTagebuch();
+      }
+    };
+    window.addEventListener("location-changed", () => setTimeout(tbAusLink, 300));
+    this._tbAusLink = tbAusLink;
     root.getElementById("qualknopf").addEventListener("click", () => this._zeigeQualitaet());
     this._suche = "";
     this._ortSuche = "";
@@ -529,6 +537,7 @@ class LanglaufKarteCard extends HTMLElement {
       this._standZeigen();
       this._filterZeichnen();
       this._zeichnen();
+      this._tbAusLink?.();
       if (this._daten.laeuft && !this._nachlade) {
         this._nachlade = setTimeout(() => {
           this._nachlade = null;
@@ -1731,5 +1740,334 @@ if (!customElements.get("langlauf-karte-card")) {
     type: "langlauf-karte-card",
     name: "Langlauf Allgäu – Karte",
     description: "Loipen mit Startpunkten, Verläufen, Status, Filtern und Favoriten",
+  });
+}
+
+// ============================================================ Tagebuch-Seite (eigener Tab)
+// Saison-Duell der Läufer, Verlauf, Monate, Bestleistungen, Lieblingsloipen, letzte Einheiten.
+// Liest nur – Hochladen und Spuransicht bleiben in der Kartenkarte (Knopf springt dorthin).
+class LanglaufTagebuchCard extends HTMLElement {
+  setConfig(config) {
+    this._config = {
+      laeufer: ["Luca", "Lisa"],
+      farben: { Luca: "#2a6fdb", Lisa: "#e0457b" },
+      karte_pfad: "karte",
+      ...config,
+    };
+  }
+  getCardSize() {
+    return 14;
+  }
+  set hass(hass) {
+    this._hass = hass;
+    if (!this._root) {
+      this._root = this.attachShadow({ mode: "open" });
+      this._laden();
+      this._timer = setInterval(() => this._laden(true), 10 * 60 * 1000);
+    }
+  }
+  disconnectedCallback() {
+    clearInterval(this._timer);
+    this._timer = null;
+  }
+  connectedCallback() {
+    if (this._root && !this._timer) this._timer = setInterval(() => this._laden(true), 10 * 60 * 1000);
+  }
+
+  _farbe(p, i) {
+    return this._config.farben?.[p] || ["#2a6fdb", "#e0457b", "#2e9d4f", "#f4b400"][i % 4];
+  }
+
+  async _laden(still) {
+    if (!still) this._root.innerHTML = `<ha-card><div style="padding:16px">Lade Tagebuch …</div></ha-card>`;
+    try {
+      this._tb = await this._hass.callApi("GET", "langlauf_allgaeu/tagebuch");
+    } catch (e) {
+      this._root.innerHTML = `<ha-card><div style="padding:16px;color:var(--error-color)">${esc(e?.body?.message || e.message || e)}</div></ha-card>`;
+      return;
+    }
+    this._zeichnen();
+  }
+
+  _zeichnen() {
+    const tb = this._tb;
+    const alle = tb.eintraege || [];
+    const saisons = [...new Set(alle.map((e) => e.saison).filter(Boolean))].sort().reverse();
+    const jetzt = new Date();
+    const aktuell = jetzt.getMonth() >= 6 ? `${jetzt.getFullYear()}/${String((jetzt.getFullYear() + 1) % 100).padStart(2, "0")}` : `${jetzt.getFullYear() - 1}/${String(jetzt.getFullYear() % 100).padStart(2, "0")}`;
+    if (!saisons.includes(aktuell)) saisons.unshift(aktuell);
+    const s = this._saison && saisons.includes(this._saison) ? this._saison : saisons[0];
+    this._saison = s;
+    const liste = alle.filter((e) => e.saison === s);
+    const personen = [...new Set([...(this._config.laeufer || []), ...liste.flatMap((e) => e.laeufer || [])])];
+    const zwei = personen.slice(0, 2);
+
+    // Kennzahlen je Person
+    const kz = {};
+    personen.forEach((p) => (kz[p] = { km: 0, n: 0, min: 0, hm: 0, laengste: null, meisteHm: null, schnellste: null, loipen: {}, tage: new Set(), monate: {} }));
+    for (const e of liste) {
+      for (const p of e.laeufer || []) {
+        const z = kz[p];
+        if (!z) continue;
+        z.km += e.km || 0;
+        z.n += 1;
+        z.min += e.dauer_min || 0;
+        z.hm += e.hm_auf || 0;
+        if (e.datum) {
+          z.tage.add(e.datum);
+          const m = e.datum.slice(0, 7);
+          z.monate[m] = (z.monate[m] || 0) + (e.km || 0);
+        }
+        if (!z.laengste || (e.km || 0) > z.laengste.km) z.laengste = e;
+        if (e.hm_auf != null && (!z.meisteHm || e.hm_auf > z.meisteHm.hm_auf)) z.meisteHm = e;
+        const tempo = e.km >= 5 && e.dauer_min ? e.km / (e.dauer_min / 60) : null;
+        if (tempo && (!z.schnellste || tempo > z.schnellste.tempo)) z.schnellste = { ...e, tempo };
+        if (e.loipe) z.loipen[e.loipe] = (z.loipen[e.loipe] || 0) + 1;
+      }
+    }
+
+    // gemeinsame Läufe: eine Aktivität mit beiden, oder zwei Uhren-Aufzeichnungen fast gleichzeitig
+    let gemeinsam = 0, gemeinsamKm = 0;
+    if (zwei.length === 2) {
+      const [a, b] = zwei;
+      const benutzt = new Set();
+      for (const e of liste) {
+        const l = e.laeufer || [];
+        if (l.includes(a) && l.includes(b)) {
+          gemeinsam++;
+          gemeinsamKm += e.km || 0;
+        }
+      }
+      const nurA = liste.filter((e) => (e.laeufer || []).includes(a) && !(e.laeufer || []).includes(b) && e.start);
+      const nurB = liste.filter((e) => (e.laeufer || []).includes(b) && !(e.laeufer || []).includes(a) && e.start);
+      for (const x of nurA) {
+        const y = nurB.find((y) => !benutzt.has(y.id) && Math.abs(new Date(y.start) - new Date(x.start)) < 20 * 60000 && Math.abs((y.km || 0) - (x.km || 0)) <= Math.max(1.5, (x.km || 0) * 0.25));
+        if (y) {
+          benutzt.add(y.id);
+          gemeinsam++;
+          gemeinsamKm += ((x.km || 0) + (y.km || 0)) / 2;
+        }
+      }
+    }
+
+    const zahl = (v, st = 1) => Number(v).toLocaleString("de-DE", { maximumFractionDigits: st });
+    const std = (m) => `${Math.floor(m / 60)}:${String(Math.round(m % 60)).padStart(2, "0")} h`;
+    const datum = (d) => (d ? d.slice(0, 10).split("-").reverse().join(".") : "–");
+    const loipeName = (id, e) => e?.loipe_titel || (this._loipenNamen || {})[id] || id;
+    const namen = {};
+    liste.forEach((e) => e.loipe && (namen[e.loipe] = e.loipe_titel || e.loipe));
+    this._loipenNamen = namen;
+
+    // Duell-Zeilen
+    const zeilen = [
+      ["Kilometer", (z) => z.km, (v) => `${zahl(v)} km`],
+      ["Einheiten", (z) => z.n, (v) => zahl(v, 0)],
+      ["Zeit auf Ski", (z) => z.min, (v) => std(v)],
+      ["Höhenmeter", (z) => z.hm, (v) => `${zahl(v, 0)} Hm`],
+      ["Langlauftage", (z) => z.tage.size, (v) => zahl(v, 0)],
+      ["Ø Tempo", (z) => (z.min ? z.km / (z.min / 60) : 0), (v) => (v ? `${zahl(v)} km/h` : "–")],
+      ["Längste Tour", (z) => z.laengste?.km || 0, (v) => (v ? `${zahl(v)} km` : "–")],
+      ["Verschiedene Loipen", (z) => Object.keys(z.loipen).length, (v) => zahl(v, 0)],
+    ];
+    const duell = zwei.length === 2 ? (() => {
+      const [a, b] = zwei, fa = this._farbe(a, 0), fb = this._farbe(b, 1);
+      const fuehrt = kz[a].km === kz[b].km ? null : kz[a].km > kz[b].km ? a : b;
+      const vorsprung = Math.abs(kz[a].km - kz[b].km);
+      return `<div class="block">
+        <div class="duellkopf">
+          <div class="pers" style="--f:${fa}"><span class="kreis">${esc(a[0] || "?")}</span>${esc(a)}</div>
+          <div class="vs">vs.</div>
+          <div class="pers rechts" style="--f:${fb}">${esc(b)}<span class="kreis">${esc(b[0] || "?")}</span></div>
+        </div>
+        <div class="fuehrung">${fuehrt ? `🏆 <b style="color:${this._farbe(fuehrt, zwei.indexOf(fuehrt))}">${esc(fuehrt)}</b> führt mit ${zahl(vorsprung)} km Vorsprung` : liste.length ? "🤝 Gleichstand" : "Die Saison wartet noch auf den ersten Schnee ❄️"}</div>
+        ${zeilen.map(([titel, wert, fmt]) => {
+          const va = wert(kz[a]), vb = wert(kz[b]), sum = va + vb;
+          const anteil = sum ? (va / sum) * 100 : 50;
+          return `<div class="zeile">
+            <div class="wert ${va > vb ? "sieg" : ""}" style="--f:${fa}">${fmt(va)}</div>
+            <div class="mitte"><div class="ztitel">${titel}</div>
+              <div class="balken"><div style="width:${anteil}%;background:${fa}${sum ? "" : "55"}"></div><div style="width:${100 - anteil}%;background:${fb}${sum ? "" : "55"}"></div></div></div>
+            <div class="wert rechts ${vb > va ? "sieg" : ""}" style="--f:${fb}">${fmt(vb)}</div>
+          </div>`;
+        }).join("")}
+        <div class="gemeinsam">👫 Gemeinsam unterwegs: <b>${gemeinsam}×</b>${gemeinsam ? ` · ${zahl(gemeinsamKm)} km` : ""}</div>
+      </div>`;
+    })() : "";
+
+    // Saisonverlauf (kumulierte km)
+    const verlauf = (() => {
+      const [j] = s.split("/").map(Number);
+      const start = new Date(`${j}-11-01T00:00:00`);
+      const tage = liste.map((e) => e.datum).filter(Boolean).sort();
+      const von = tage.length && new Date(tage[0]) < start ? new Date(tage[0]) : start;
+      const saisonEnde = new Date(`${j + 1}-04-30T00:00:00`);
+      const bis = new Date(Math.min(saisonEnde, Math.max(new Date(), tage.length ? new Date(tage[tage.length - 1]) : 0)));
+      const B = 640, H = 200, L = 40, R = 12, O = 12, U = 26;
+      const x = (d) => L + ((d - von) / Math.max(1, bis - von)) * (B - L - R);
+      let maxKm = 10;
+      const linien = personen.map((p, i) => {
+        let sum = 0;
+        const pk = [[von, 0]];
+        liste.filter((e) => (e.laeufer || []).includes(p) && e.datum).sort((a, b) => (a.start || a.datum).localeCompare(b.start || b.datum)).forEach((e) => {
+          sum += e.km || 0;
+          pk.push([new Date(e.datum), sum]);
+        });
+        pk.push([bis, sum]);
+        maxKm = Math.max(maxKm, sum);
+        return { p, f: this._farbe(p, i), pk, sum };
+      });
+      const stufe = maxKm > 400 ? 100 : maxKm > 150 ? 50 : maxKm > 60 ? 20 : 10;
+      maxKm = Math.ceil(maxKm / stufe) * stufe;
+      const y = (v) => H - U - (v / maxKm) * (H - U - O);
+      const gitter = [];
+      for (let v = 0; v <= maxKm; v += stufe) gitter.push(`<line x1="${L}" x2="${B - R}" y1="${y(v)}" y2="${y(v)}" stroke="var(--divider-color)" /><text x="${L - 6}" y="${y(v) + 4}" text-anchor="end">${v}</text>`);
+      const monate = [];
+      for (let d = new Date(von.getFullYear(), von.getMonth() + 1, 1); d <= bis; d = new Date(d.getFullYear(), d.getMonth() + 1, 1)) {
+        monate.push(`<line x1="${x(d)}" x2="${x(d)}" y1="${O}" y2="${H - U}" stroke="var(--divider-color)" stroke-dasharray="2 4"/><text x="${x(d) + 3}" y="${H - 8}">${d.toLocaleString("de-DE", { month: "short" })}</text>`);
+      }
+      const pfade = linien.map((l) => `<polyline fill="none" stroke="${l.f}" stroke-width="2.5" stroke-linejoin="round" points="${l.pk.map(([d, v], k) => {
+        const prev = k ? l.pk[k - 1][1] : 0;
+        return `${x(d)},${y(prev)} ${x(d)},${y(v)}`;
+      }).join(" ")}"/><circle cx="${x(bis)}" cy="${y(l.sum)}" r="4" fill="${l.f}"/>`).join("");
+      return `<div class="block"><h3>📈 Saisonverlauf <span class="klein">(Kilometer aufsummiert)</span></h3>
+        <svg viewBox="0 0 ${B} ${H}" class="diagramm">${gitter.join("")}${monate.join("")}${pfade}</svg>
+        <div class="legende">${linien.map((l) => `<span><i style="background:${l.f}"></i>${esc(l.p)} ${zahl(l.sum)} km</span>`).join("")}</div></div>`;
+    })();
+
+    // km je Monat
+    const monatsBlock = (() => {
+      const [j] = s.split("/").map(Number);
+      const ms = [];
+      for (let m = 10; m <= 15; m++) ms.push(`${j + Math.floor(m / 12)}-${String((m % 12) + 1).padStart(2, "0")}`);
+      const extra = [...new Set(liste.map((e) => e.datum?.slice(0, 7)).filter((m) => m && !ms.includes(m)))].sort();
+      const alleM = [...extra.filter((m) => m < ms[0]), ...ms, ...extra.filter((m) => m > ms[ms.length - 1])];
+      const max = Math.max(1, ...alleM.flatMap((m) => personen.map((p) => kz[p].monate[m] || 0)));
+      return `<div class="block"><h3>🗓 Kilometer je Monat</h3><div class="monate">${alleM.map((m) => `<div class="monat">
+          <div class="saeulen">${personen.map((p, i) => {
+            const v = kz[p].monate[m] || 0;
+            return `<div class="saeule" title="${esc(p)}: ${zahl(v)} km" style="height:${Math.max(v ? 4 : 0, (v / max) * 100)}%;background:${this._farbe(p, i)}">${v >= max * 0.25 ? `<span>${zahl(v, 0)}</span>` : ""}</div>`;
+          }).join("")}</div>
+          <div class="mname">${new Date(`${m}-01T00:00:00`).toLocaleString("de-DE", { month: "short" })}</div></div>`).join("")}</div></div>`;
+    })();
+
+    // Bestleistungen
+    const best = `<div class="block"><h3>🥇 Bestleistungen</h3><div class="bestraster">${personen.map((p, i) => {
+      const z = kz[p], f = this._farbe(p, i);
+      const zeile = (sym, titel, e, wert) => `<div class="best"><span>${sym}</span><div><div class="klein">${titel}</div>${e ? `<b>${wert}</b><div class="klein">${datum(e.datum)}${e.loipe ? ` · ${esc(loipeName(e.loipe, e))}` : ""}</div>` : `<span class="klein">noch offen</span>`}</div></div>`;
+      return `<div class="bestkarte" style="border-top:4px solid ${f}"><b style="color:${f}">${esc(p)}</b>
+        ${zeile("📏", "Längste Tour", z.laengste, z.laengste ? `${zahl(z.laengste.km)} km` : "")}
+        ${zeile("⛰️", "Meiste Höhenmeter", z.meisteHm, z.meisteHm ? `${zahl(z.meisteHm.hm_auf, 0)} Hm` : "")}
+        ${zeile("⚡", "Schnellste Einheit (ab 5 km)", z.schnellste, z.schnellste ? `${zahl(z.schnellste.tempo)} km/h` : "")}</div>`;
+    }).join("")}</div></div>`;
+
+    // Lieblingsloipen
+    const zaehl = {};
+    personen.forEach((p) => Object.entries(kz[p].loipen).forEach(([id, n]) => ((zaehl[id] = zaehl[id] || {})[p] = n)));
+    const top = Object.entries(zaehl).map(([id, z]) => [id, z, Object.values(z).reduce((a, b) => a + b, 0)]).sort((a, b) => b[2] - a[2]).slice(0, 6);
+    const lieblinge = `<div class="block"><h3>❤️ Lieblingsloipen</h3>${top.length ? top.map(([id, z, n]) => `<div class="lieb"><div class="lname">${esc(loipeName(id))}</div>
+        <div class="lpunkte">${personen.map((p, i) => (z[p] ? `<span class="chip" style="background:${this._farbe(p, i)}">${esc(p)} ${z[p]}×</span>` : "")).join("")}</div></div>`).join("") : `<div class="klein">Sobald ihr unterwegs wart, stehen hier eure meistgelaufenen Loipen.</div>`}</div>`;
+
+    // letzte Einheiten
+    const letzte = liste.slice(0, 12);
+    const einheiten = `<div class="block"><h3>🎿 Letzte Einheiten</h3>${letzte.length ? `<table>${letzte.map((e) => `<tr>
+        <td>${datum(e.datum)}</td>
+        <td>${(e.laeufer || []).map((p) => `<span class="punkt" style="background:${this._farbe(p, personen.indexOf(p))}" title="${esc(p)}"></span>`).join("")} ${esc((e.laeufer || []).join(" & ") || "–")}</td>
+        <td class="zahl">${zahl(e.km || 0)} km</td>
+        <td class="zahl">${e.dauer_min != null ? std(e.dauer_min) : ""}</td>
+        <td>${e.loipe ? esc(loipeName(e.loipe, e)) : `<span class="klein">Loipe unbekannt</span>`}${e.quelle === "uhr" ? ` <span class="klein">⌚</span>` : ""}</td></tr>`).join("")}</table>` : `<div class="klein">Noch keine Einheit in dieser Saison. Mit verbundener Uhr kommen eure Langlauf-Aktivitäten automatisch hierher.</div>`}</div>`;
+
+    const sync = tb.sync || {};
+    const kopf = `<div class="kopf">
+      <div class="titel">📒 Langlauf-Tagebuch</div>
+      <select id="saison">${saisons.map((x) => `<option ${x === s ? "selected" : ""}>Saison ${esc(x)}</option>`).join("")}</select>
+      <div class="uhren">${(tb.konten || []).length ? `⌚ ${tb.konten.map((k) => esc(k)).join(" · ")} verbunden${sync.letzter_versuch ? ` · Abgleich ${esc(datumText(sync.letzter_versuch))}` : ""}${sync.fehler ? ` · ⚠️ ${esc(sync.fehler)}` : ""}` : "⌚ keine Uhr verbunden"}</div>
+      <button id="sync">⟳ Abgleichen</button>
+      <button id="zurkarte">📤 Hochladen & Spuren</button>
+    </div>
+    ${tb.pruefen?.length ? `<div class="block warnung">⌚ ${tb.pruefen.length} Aktivität(en) warten auf „War das Langlauf?“ – im Karten-Tab unter 📒 Tagebuch bestätigen.</div>` : ""}`;
+
+    this._root.innerHTML = `<style>
+      :host { display:block; }
+      ha-card { padding:12px; }
+      .kopf { display:flex; flex-wrap:wrap; align-items:center; gap:8px; margin-bottom:10px; }
+      .titel { font-size:1.3em; font-weight:600; margin-right:auto; }
+      .uhren { font-size:.8em; color:var(--secondary-text-color); flex-basis:100%; order:5; }
+      select, button { font:inherit; font-size:.85em; padding:4px 10px; border-radius:14px; border:1px solid var(--divider-color); background:var(--card-background-color); color:var(--primary-text-color); cursor:pointer; }
+      .raster { display:grid; grid-template-columns: minmax(0,1.1fr) minmax(0,1fr); gap:12px; }
+      @media (max-width: 900px) { .raster { grid-template-columns: minmax(0,1fr); } }
+      .spalte { display:flex; flex-direction:column; gap:12px; min-width:0; }
+      .block { background:var(--secondary-background-color); border-radius:12px; padding:12px 14px; }
+      .block h3 { margin:0 0 8px; font-size:1em; }
+      .warnung { background:rgba(255,109,0,.15); margin-bottom:10px; font-size:.9em; }
+      .klein { font-size:.8em; color:var(--secondary-text-color); }
+      .duellkopf { display:flex; align-items:center; justify-content:space-between; font-size:1.25em; font-weight:700; }
+      .pers { display:flex; align-items:center; gap:8px; color:var(--f); }
+      .kreis { width:38px; height:38px; border-radius:50%; background:var(--f); color:#fff; display:inline-flex; align-items:center; justify-content:center; font-size:.9em; }
+      .vs { color:var(--secondary-text-color); font-size:.8em; font-weight:500; }
+      .fuehrung { text-align:center; margin:8px 0 10px; font-size:.95em; }
+      .zeile { display:grid; grid-template-columns: 90px 1fr 90px; align-items:center; gap:8px; margin:7px 0; }
+      .wert { font-size:.95em; font-variant-numeric:tabular-nums; }
+      .wert.rechts { text-align:right; }
+      .wert.sieg { font-weight:700; color:var(--f); }
+      .ztitel { text-align:center; font-size:.75em; color:var(--secondary-text-color); margin-bottom:2px; }
+      .balken { display:flex; height:8px; border-radius:4px; overflow:hidden; background:var(--divider-color); }
+      .balken div { transition:width .6s; }
+      .gemeinsam { text-align:center; margin-top:10px; font-size:.9em; }
+      .diagramm { width:100%; height:auto; font-size:11px; fill:var(--secondary-text-color); }
+      .legende { display:flex; gap:14px; font-size:.85em; margin-top:4px; flex-wrap:wrap; }
+      .legende i { display:inline-block; width:14px; height:4px; border-radius:2px; margin-right:6px; vertical-align:middle; }
+      .monate { display:flex; gap:6px; align-items:flex-end; height:150px; }
+      .monat { flex:1; display:flex; flex-direction:column; height:100%; min-width:0; }
+      .saeulen { flex:1; display:flex; align-items:flex-end; gap:2px; border-bottom:1px solid var(--divider-color); }
+      .saeule { flex:1; border-radius:3px 3px 0 0; position:relative; min-width:4px; transition:height .6s; }
+      .saeule span { position:absolute; top:2px; left:0; right:0; text-align:center; font-size:10px; color:#fff; }
+      .mname { text-align:center; font-size:.75em; color:var(--secondary-text-color); margin-top:3px; }
+      .bestraster { display:grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap:10px; }
+      .bestkarte { background:var(--card-background-color); border-radius:10px; padding:8px 10px; }
+      .best { display:flex; gap:8px; margin-top:8px; font-size:.95em; }
+      .lieb { display:flex; justify-content:space-between; align-items:center; gap:8px; padding:5px 0; border-bottom:1px solid var(--divider-color); }
+      .lieb:last-child { border-bottom:none; }
+      .lname { font-size:.92em; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+      .chip { color:#fff; border-radius:10px; padding:1px 8px; font-size:.75em; margin-left:4px; white-space:nowrap; }
+      table { width:100%; border-collapse:collapse; font-size:.88em; }
+      td { padding:5px 4px; border-bottom:1px solid var(--divider-color); vertical-align:top; }
+      tr:last-child td { border-bottom:none; }
+      td.zahl { text-align:right; white-space:nowrap; font-variant-numeric:tabular-nums; }
+      .punkt { display:inline-block; width:9px; height:9px; border-radius:50%; margin-right:2px; }
+    </style>
+    <ha-card>${kopf}
+      <div class="raster">
+        <div class="spalte">${duell}${verlauf}${monatsBlock}</div>
+        <div class="spalte">${best}${lieblinge}${einheiten}</div>
+      </div>
+    </ha-card>`;
+    this._root.getElementById("saison").addEventListener("change", (ev) => {
+      this._saison = ev.target.value.replace("Saison ", "");
+      this._zeichnen();
+    });
+    this._root.getElementById("sync").addEventListener("click", async (ev) => {
+      ev.target.disabled = true;
+      ev.target.textContent = "Gleiche ab …";
+      try {
+        await this._hass.callApi("POST", "langlauf_allgaeu/tagebuch", { aktion: "sync" });
+      } finally {
+        this._laden(true);
+      }
+    });
+    this._root.getElementById("zurkarte").addEventListener("click", () => {
+      const basis = location.pathname.split("/").slice(0, 2).join("/");
+      history.pushState(null, "", `${basis}/${this._config.karte_pfad}#tagebuch`);
+      window.dispatchEvent(new CustomEvent("location-changed"));
+    });
+  }
+}
+
+if (!customElements.get("langlauf-tagebuch-card")) {
+  customElements.define("langlauf-tagebuch-card", LanglaufTagebuchCard);
+  window.customCards = window.customCards || [];
+  window.customCards.push({
+    type: "langlauf-tagebuch-card",
+    name: "Langlauf Allgäu – Tagebuch",
+    description: "Saison-Duell, Verlauf, Monate, Bestleistungen und Lieblingsloipen",
   });
 }
