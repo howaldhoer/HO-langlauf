@@ -522,7 +522,7 @@ class LanglaufKarteCard extends HTMLElement {
     };
     drei.addTo(this._karte);
     try {
-      if (localStorage.getItem("langlauf_3d") === "1") setTimeout(() => this._dreiD(true), 500);
+      if (localStorage.getItem("langlauf_3d") === "1" && localStorage.getItem("langlauf_3d_geht_nicht") !== "1") setTimeout(() => this._dreiD(true), 500);
     } catch (e) {
       /* egal */
     }
@@ -1046,14 +1046,47 @@ class LanglaufKarteCard extends HTMLElement {
       setTimeout(() => this._karte.invalidateSize(), 60);
       return;
     }
+    // Schwache Geräte (z. B. Fire-Tablets) können kein WebGL2 bzw. schaffen das Relief nicht:
+    // dann 2D behalten und das Gerät merken, damit 3D dort nicht automatisch startet.
+    const kannWebgl2 = (() => {
+      try {
+        return !!document.createElement("canvas").getContext("webgl2");
+      } catch (e) {
+        return false;
+      }
+    })();
+    const aufgeben = (grund) => {
+      try {
+        localStorage.setItem("langlauf_3d", "0");
+        localStorage.setItem("langlauf_3d_geht_nicht", "1");
+      } catch (e) {
+        /* egal */
+      }
+      if (this._3d?.map) {
+        try {
+          this._3d.map.remove();
+        } catch (e) {
+          /* egal */
+        }
+      }
+      this._3d = { an: false };
+      karte.classList.remove("drei");
+      this._root.getElementById("karte3d").innerHTML = "";
+      setTimeout(() => this._karte.invalidateSize(), 60);
+      alert(`3D-Karte geht auf diesem Gerät leider nicht (${grund}). Die 2D-Karte bleibt aktiv.`);
+    };
+    if (!kannWebgl2) return aufgeben("kein WebGL 2");
     const lb = this._karte.getBounds(); // vor dem Ausblenden merken – versteckt hat Leaflet keine Größe
     karte.classList.add("drei");
     this._3d = { ...(this._3d || {}), an: true, grenzen: [[lb.getWest(), lb.getSouth()], [lb.getEast(), lb.getNorth()]] };
-    const ml = await ladeMaplibre();
+    const ml = await ladeMaplibre().catch(() => null);
+    if (!ml) return aufgeben("nicht ladbar");
     const c = this._karte.getCenter();
     if (!this._3d.map) {
       const stil = winterStil(await (await fetch(ML_STIL)).json());
-      const map = new ml.Map({
+      let map;
+      try {
+        map = new ml.Map({
         container: this._root.getElementById("karte3d"),
         style: stil,
         center: [c.lng, c.lat],
@@ -1062,9 +1095,17 @@ class LanglaufKarteCard extends HTMLElement {
         bearing: -10,
         maxPitch: 80,
         attributionControl: false,
-      });
+        });
+      } catch (e) {
+        return aufgeben("Grafik nicht verfügbar");
+      }
       this._3d.map = map;
       map.once("load", () => setTimeout(() => this._dreiDAusschnitt(), 50));
+      const wache = setTimeout(() => {
+        if (this._3d?.map === map && !this._3d.bereit) aufgeben("lädt zu langsam");
+      }, 25000);
+      map.once("load", () => clearTimeout(wache));
+      map.on("webglcontextlost", () => aufgeben("Grafik abgestürzt"));
       map.addControl(new ml.NavigationControl({ visualizePitch: true }), "top-left");
       map.addControl(new ml.AttributionControl({ compact: true, customAttribution: "Relief: Terrain Tiles (Mapzen/AWS) · Karte: OpenFreeMap, © OpenMapTiles, © OpenStreetMap-Mitwirkende" }), "bottom-right");
       const zurueck = document.createElement("div");
