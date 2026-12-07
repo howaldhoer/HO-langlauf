@@ -345,6 +345,12 @@ class LanglaufKarteCard extends HTMLElement {
         .warn { margin:8px 0; padding:6px 8px; border-radius:6px; background:rgba(244,180,0,.18); font-size:.85em; }
         .leer { padding:16px; color:var(--secondary-text-color); }
         #bedien.zu { display:none; }
+        #kartenknopf { display:none; }
+        @media (max-width: 800px) {
+          #kartenknopf { display:inline-block; }
+          ha-card.kartezu #karte, ha-card.kartezu #karte3d { display:none !important; }
+          ha-card.kartezu .seite { border-top:none; }
+        }
         .legende.zu .inhalt-l { display:none; }
         .legende .lknopf { cursor:pointer; font-weight:500; user-select:none; }
         .vollknopf { background:#fff; color:#222; width:30px; height:30px; line-height:30px; text-align:center; font-size:18px; cursor:pointer; border-radius:4px; box-shadow:0 1px 4px rgba(0,0,0,.35); }
@@ -362,6 +368,7 @@ class LanglaufKarteCard extends HTMLElement {
           <span class="titel">⛷️ Langlauf Allgäu</span>
           <span class="stand" id="stand">lädt …</span>
           <button class="knopf" id="klappe" title="Suche und Filter ein-/ausblenden">🔍 Suche & Filter ▾</button>
+          <button class="knopf" id="kartenknopf" title="Karte ein-/ausklappen">🗺 Karte ▾</button>
           <button class="knopf" id="tagebuchknopf" title="Langlauf-Tagebuch und Statistik">📒 Tagebuch</button>
           <button class="knopf" id="qualknopf" title="Datenqualität: wo die Daten gut sind und wo Lücken sind">📊 Daten</button>
           <button class="knopf" id="aktualisieren" title="Loipenstatus jetzt abrufen">⟳ Abrufen</button>
@@ -380,6 +387,12 @@ class LanglaufKarteCard extends HTMLElement {
       </ha-card>`;
     this._root = root;
     root.getElementById("aktualisieren").addEventListener("click", () => this._abrufen());
+    root.getElementById("kartenknopf").addEventListener("click", () => this._karteKlappen(!root.querySelector("ha-card").classList.contains("kartezu")));
+    try {
+      if (localStorage.getItem("langlauf_karte_zu") === "1") setTimeout(() => this._karteKlappen(true), 0);
+    } catch (e) {
+      /* egal */
+    }
     root.getElementById("heim")?.addEventListener("click", () => {
       history.pushState(null, "", this._config.zurueck);
       window.dispatchEvent(new CustomEvent("location-changed"));
@@ -1236,6 +1249,28 @@ class LanglaufKarteCard extends HTMLElement {
     else this._karte.setView(pkte[0], maxZoom);
   }
 
+  // Handy: Karte ein-/ausklappen, damit die Liste Platz hat
+  _karteKlappen(zu) {
+    const karte = this._root.querySelector("ha-card");
+    const war = karte.classList.contains("kartezu");
+    karte.classList.toggle("kartezu", zu);
+    const k = this._root.getElementById("kartenknopf");
+    if (k) k.textContent = zu ? "🗺 Karte ▸" : "🗺 Karte ▾";
+    try {
+      localStorage.setItem("langlauf_karte_zu", zu ? "1" : "0");
+    } catch (e) {
+      /* egal */
+    }
+    if (war && !zu) {
+      this._karte?.invalidateSize();
+      this._3d?.map?.resize();
+    }
+  }
+  // vor dem Zeigen einer Loipe: eingeklappte Karte wieder öffnen
+  _karteAuf() {
+    if (this._root.querySelector("ha-card.kartezu")) this._karteKlappen(false);
+  }
+
   _vollbild(_knopf, an) {
     const karte = this._root.querySelector("ha-card");
     if (an == null) an = !karte.classList.contains("vollbild");
@@ -1653,6 +1688,7 @@ class LanglaufKarteCard extends HTMLElement {
   _zeigeLoipe(lid, zoomen) {
     const l = this._loipen[lid];
     if (!l) return;
+    if (zoomen) this._karteAuf();
     this._ansicht = { art: "loipe", id: lid };
     const g = this._daten.gebiete[l.gebiet];
     const el = this._root.getElementById("seite");
@@ -1736,6 +1772,7 @@ class LanglaufKarteCard extends HTMLElement {
   }
 
   _zeigeGebiet(gk, zoomen) {
+    if (zoomen) this._karteAuf();
     const g = this._daten.gebiete[gk];
     if (!g) return;
     this._ansicht = { art: "gebiet", id: gk };
