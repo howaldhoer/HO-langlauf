@@ -21,6 +21,8 @@ def test_parse():
     assert v["verbindung"] == "A-F" and v["buchstabe"] is None and v["km"] == 1.1
     assert l["Verbindung Nordic Zentrum - Birgsau (C - E)"]["status"] == "keine_angabe"
     assert l["Nachtloipe Nordic Zentrum"]["buchstabe"] is None
+    assert "Gaisalpe" not in l and "Durch die Breitachklamm (E)" not in l and len(d["loipen"]) == 7
+    assert d["hinweis"].startswith("Oberstdorf bietet")
 
 
 def test_meldung_und_status():

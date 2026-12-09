@@ -60,7 +60,14 @@ def technik_aus_info(info: str | None) -> tuple[bool | None, bool | None]:
 def parse_seite(seite: str) -> dict:
     """{'seitenstand': iso|None, 'loipen': [{fid, name, buchstabe, km, status, info, url, km_praepariert}]}"""
     loipen = []
-    for zeile in re.finditer(r'<tr[^>]*data-fid="(\d+)"[^>]*>(.*?)</tr>', seite, re.S):
+    # Die Seite hat gleich gebaute Tabellen für Winterwandern, Rodeln, Parkplätze …
+    # – nur den Abschnitt unter der Überschrift „Loipen“ lesen.
+    abschnitt = re.search(r"<h4>\s*Loipen\s*</h4>(.*?)(?=<h4>|$)", seite, re.S)
+    if not abschnitt:
+        return {"seitenstand": _stand(seite), "loipen": [], "hinweis": None}
+    teil = abschnitt.group(1)
+    hinweis_m = re.search(r'<div class="infotext2">(.*?)</div>', teil, re.S)
+    for zeile in re.finditer(r'<tr[^>]*data-fid="(\d+)"[^>]*>(.*?)</tr>', teil, re.S):
         fid, inhalt = zeile.groups()
         sym = re.search(r"/gfx/wsb/([a-z]+)\.png", inhalt)
         zellen = re.findall(r"<td[^>]*>(.*?)</td>", inhalt, re.S)
@@ -90,4 +97,4 @@ def parse_seite(seite: str) -> dict:
                 "url": url_m.group(1) if url_m else None,
             }
         )
-    return {"seitenstand": _stand(seite), "loipen": loipen}
+    return {"seitenstand": _stand(seite), "loipen": loipen, "hinweis": _text(hinweis_m.group(1)) if hinweis_m else None}
