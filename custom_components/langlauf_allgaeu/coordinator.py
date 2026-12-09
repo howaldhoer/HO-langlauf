@@ -44,6 +44,7 @@ from .quellen import outdooractive_text as oat
 from .quellen import intervals as iv
 from .quellen import fahrzeit as fz
 from .quellen import intermaps as im
+from .quellen import oberstdorf as obd
 from .quellen import wetter as wt
 from . import wachs as wx
 from .quellen import loipen_allgaeu as la
@@ -222,6 +223,7 @@ class LanglaufCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             await self._quelle_loipenportal()
             await self._quelle_allgaeu_de()
             await self._quelle_intermaps()
+            await self._quelle_oberstdorf()
 
             neu_verortet = await self._geocode_fehlende()
             self._entfernungen_berechnen()
@@ -1543,6 +1545,22 @@ class LanglaufCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             _LOGGER.warning("Intermaps (Hörnerdörfer) nicht abrufbar: %s", err)
             q["fehler"] = str(err)
 
+    async def _quelle_oberstdorf(self) -> None:
+        q = self.daten["quellen"].setdefault("oberstdorf", {})
+        q["letzter_versuch"] = dt_util.utcnow().isoformat()
+        try:
+            seite = (await self._hole(obd.SEITE)).decode("utf-8", errors="replace")
+            daten = obd.parse_seite(seite)
+            if not daten["loipen"]:
+                raise ValueError("keine Loipen gefunden")
+            daten["abgerufen_am"] = dt_util.utcnow().isoformat()
+            self.daten.setdefault("quell_daten", {})["oberstdorf"] = daten
+            q.update({"letzter_erfolg": dt_util.utcnow().isoformat(), "fehler": None, "anzahl": len(daten["loipen"]),
+                      "seitenstand": daten.get("seitenstand")})
+        except Exception as err:  # noqa: BLE001
+            _LOGGER.warning("Oberstdorfer Wintersportbericht nicht abrufbar: %s", err)
+            q["fehler"] = str(err)[:300]
+
     @staticmethod
     def _eigene_lesen() -> tuple[dict, dict, dict, dict, dict]:
         basis = Path(__file__).parent / "daten"
@@ -1743,6 +1761,60 @@ class LanglaufCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                         q, inter.get("seitenstand"), inter.get("abgerufen_am"),
                         bool(l.get("skating_km") or l.get("hat_skating")) or bool(l.get("technik_unbekannt")),
                         bool(l.get("klassisch_km") or l.get("hat_klassisch")) or bool(l.get("technik_unbekannt")),
+                    )
+                )
+
+        # Oberstdorfer Wintersportbericht (Tourismus Oberstdorf, Kennbuchstaben A–K)
+        obd_daten = quell.get("oberstdorf", {})
+        if obd_daten.get("loipen"):
+            hat = {l["id"]: l for l in alle}
+            BUCHSTABE = {
+                "A": "oberstdorf__a_otterrohr", "B": "oberstdorf__b_oberstdorfer_rundkurs",
+                "C": "oberstdorf__c_wm_loipe_skiflugschanze_burgstall_zimmeroy", "D": "oberstdorf__d_spielmannsau",
+                "E": "oberstdorf__e_faistenoy_birgsau", "F": "oberstdorf__f_rubinger_oy_rubi_reichenbach_schoellang",
+                "G": "tiefenbach__g_rundkurs_rohrmoos", "H": "oberstdorf__h_loipe_an_der_halde",
+                "I": "tiefenbach__i_rundkurs_ferlewang_tiefenbach", "K": "tiefenbach__j_rundkurs_kornau_reute_jauchen",
+                "A-F": "oberstdorf__verbindungsloipe_otterrohr",
+            }
+            rest = []
+            for q in obd_daten["loipen"]:
+                ziel = BUCHSTABE.get(q.get("verbindung") or q.get("buchstabe") or "")
+                if ziel not in hat:
+                    ziel = None
+                q["_ziel"] = ziel
+                if not ziel:
+                    rest.append({"key": q["fid"], "name": q["name"], "gebiete": ["oberstdorf", "tiefenbach"], "punkte": None, "km": q.get("km")})
+            zuo = zf.zuordnen(rest, alle, self.zuordnung_korrekturen, "oberstdorf") if rest else {}
+            g = self.daten["gebiete"].get("oberstdorf", {})
+            for q in obd_daten["loipen"]:
+                ziel = q.pop("_ziel") or zuo.get(q["fid"])
+                if not ziel:
+                    ziel = f"oberstdorf_wsb__{q['fid']}"
+                    if ziel not in meldungen:
+                        name = re.sub(r"\s*\([A-K](\s*-\s*[A-K])?\)\s*$", "", q["name"]).strip()
+                        neue.append(
+                            {
+                                "id": ziel, "gebiet": "oberstdorf", "herkunft": "oberstdorf",
+                                "name": name, "kurzname": name, "ort": g.get("name"),
+                                "titel": f"Oberstdorf · {name}",
+                                "beschreibung": None, "startpunkt": None,
+                                "skating_km": q.get("km"), "klassisch_km": q.get("km"), "technik_unbekannt": True,
+                                "lat": g.get("lat"), "lon": g.get("lon"), "genau": "ortsmitte",
+                                "verortung_quelle": None, "osm_abschnitte": 0,
+                                "links": [{"text": "Wintersportbericht Oberstdorf", "url": obd.SEITE}],
+                            }
+                        )
+                        meldungen[ziel] = []
+                l = hat.get(ziel) or next((n for n in neue if n["id"] == ziel), {})
+                zuordnung_info.setdefault(ziel, []).append(f"Wintersportbericht Oberstdorf: {q['name']}")
+                if l is not None and ziel in hat and q.get("url"):
+                    l.setdefault("links", []).append({"text": "oberstdorf.de", "url": q["url"]})
+                meldungen.setdefault(ziel, []).append(
+                    zf.meldung_oberstdorf(
+                        q, obd_daten.get("seitenstand"), obd_daten.get("abgerufen_am"),
+                        bool(l.get("skating_km") or l.get("hat_skating")) or bool(l.get("technik_unbekannt")),
+                        bool(l.get("klassisch_km") or l.get("hat_klassisch")) or bool(l.get("technik_unbekannt")),
+                        obd.technik_aus_info(q.get("info")),
                     )
                 )
 
@@ -2000,7 +2072,9 @@ class LanglaufCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             loipen_aus[l["id"]] = {
                 **l,
                 "status": st,
-                "status_text": STATUS_TEXT[st],
+                "status_text": STATUS_TEXT[st] + zf.teil_zusatz(erg, st),
+                "teilweise": bool(erg.get("teilweise")),
+                "km_praepariert": erg.get("km_praepariert"),
                 "frische": erg["frische"],
                 "alter_h": round(erg["alter_h"], 1) if erg["alter_h"] is not None else None,
                 "vertrauen": erg["vertrauen"],

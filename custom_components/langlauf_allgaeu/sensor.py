@@ -225,6 +225,9 @@ class LetzteAktualisierungSensor(_Basis):
             "allgaeu_de_anzahl": q.get("allgaeu_de", {}).get("anzahl"),
             "intermaps_stand": q.get("intermaps", {}).get("letzter_erfolg"),
             "intermaps_fehler": q.get("intermaps", {}).get("fehler"),
+            "oberstdorf_stand": q.get("oberstdorf", {}).get("letzter_erfolg"),
+            "oberstdorf_bericht": q.get("oberstdorf", {}).get("seitenstand"),
+            "oberstdorf_fehler": q.get("oberstdorf", {}).get("fehler"),
             "startpunktsuche_laeuft": self.coordinator.startpunktsuche_laeuft,
             "startpunkte": self.coordinator.genauigkeit_zaehlen(),
         }

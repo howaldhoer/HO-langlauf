@@ -27,6 +27,7 @@ QUELLEN = {
     "loipen_allgaeu": {"name": "loipen-allgaeu.de", "strafe_h": 6, "faktor": 0.85},
     "allgaeu_de": {"name": "allgaeu.de (Schneebericht)", "strafe_h": 6, "faktor": 0.85},
     "intermaps": {"name": "Hörnerdörfer (Intermaps)", "strafe_h": 12, "faktor": 0.7},
+    "oberstdorf": {"name": "Oberstdorf Tourismus (Wintersportbericht)", "strafe_h": 3, "faktor": 0.9},
 }
 WIDERSPRUCH_H = 24
 MAX_ALTER_H = 7 * 24
@@ -203,8 +204,18 @@ def zusammenfuehren(meldungen: list[dict], jetzt: datetime) -> dict:
         "widerspruch": widerspruch,
         "zuletzt_gespurt": next((m.get("zuletzt_gespurt") for m in bewertet if m.get("zuletzt_gespurt")), None),
         "hinweis": sieger.get("text"),
+        "teilweise": bool(sieger.get("teilweise")) and not veraltet,
+        "km_praepariert": sieger.get("km_praepariert"),
         "meldungen": bewertet,
     }
+
+
+def teil_zusatz(ergebnis: dict, status: str) -> str:
+    """„ – teilweise (2,0 km)“, wenn die entscheidende Meldung nur einen Teil gespurt meldet."""
+    if not ergebnis.get("teilweise") or status not in ("skating_gespurt", "nur_klassisch"):
+        return ""
+    km = ergebnis.get("km_praepariert")
+    return f" – teilweise ({str(km).replace('.', ',')} km)" if km else " – teilweise"
 
 
 def status_schluessel(ergebnis: dict, hat_skating: bool, hat_klassisch: bool) -> str:
@@ -298,6 +309,34 @@ def meldung_intermaps(q: dict, seitenstand: str | None, abgerufen_am: str | None
         "gemeldet_am": seitenstand,
         "abgerufen_am": abgerufen_am,
         "text": None,
+        "quell_name": q["name"],
+    }
+
+
+def meldung_oberstdorf(q: dict, seitenstand: str | None, abgerufen_am: str | None, hat_skating: bool, hat_klassisch: bool,
+                       info_technik: tuple[bool | None, bool | None] = (None, None)) -> dict:
+    """Oberstdorfer Wintersportbericht: offen/teilweise -> gespurt, zu -> nicht; „keine“ = ohne Aussage.
+
+    Steht im INFO-Text die Technik (FT/KT), gilt sie für die gespurte Teilstrecke.
+    """
+    wert = {"offen": "gespurt", "teilweise": "gespurt", "geschlossen": "nicht"}.get(q["status"])
+    sk_info, kl_info = info_technik
+    sk = hat_skating if sk_info is None or wert != "gespurt" else sk_info
+    kl = hat_klassisch if kl_info is None or wert != "gespurt" else kl_info
+    teil = q["status"] == "teilweise"
+    text = q.get("info")
+    if teil and not text:
+        text = "Teilweise präpariert"
+    return {
+        "quelle": "oberstdorf",
+        "ebene": "loipe (Berichtszeitpunkt)",
+        "skating": (wert if sk else ("nicht" if wert == "gespurt" and hat_skating else None)) if wert else None,
+        "klassisch": (wert if kl else ("nicht" if wert == "gespurt" and hat_klassisch else None)) if wert else None,
+        "gemeldet_am": seitenstand,
+        "abgerufen_am": abgerufen_am,
+        "text": text,
+        "teilweise": teil,
+        "km_praepariert": q.get("km_praepariert") if teil else None,
         "quell_name": q["name"],
     }
 
