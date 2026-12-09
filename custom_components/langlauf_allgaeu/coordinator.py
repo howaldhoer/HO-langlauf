@@ -2242,6 +2242,22 @@ class LanglaufCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         nach_gebiet: dict[str, list[dict]] = {}
         for l in bekannt:
             nach_gebiet.setdefault(l["gebiet"], []).append(l)
+        # Punkte aller schon zugeordneten Verläufe (grob gerastert ~100 m) – zum Erkennen von Doppelungen
+        belegt: set[tuple[int, int]] = set()
+        for w in self.geometrie.get("wege", []):
+            if w.get("lp"):
+                for pkt in w.get("c") or []:
+                    belegt.add((round(pkt[0] * 1000), round(pkt[1] * 700)))
+
+        def auf_bekannter_loipe(teile: list[dict]) -> bool:
+            pkte = [p for w in teile for p in w["c"]]
+            treffer = 0
+            for la_, lo in pkte:
+                r, s_ = round(la_ * 1000), round(lo * 700)
+                if any((r + dr, s_ + ds) in belegt for dr in (-1, 0, 1) for ds in (-1, 0, 1)):
+                    treffer += 1
+            return treffer >= 0.5 * len(pkte)
+
         self._osm_ziel = {}
         neu = []
         for (gb, norm), teile in gruppen.items():
@@ -2253,6 +2269,8 @@ class LanglaufCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             name = teile[0]["n"].strip()
             if any(max(geo.namens_aehnlichkeit(l["name"], name), geo.namens_aehnlichkeit(name, l["name"])) >= 0.75
                    for l in nach_gebiet.get(gb, [])):
+                continue
+            if auf_bekannter_loipe(teile):
                 continue
             g = self.daten["gebiete"].get(gb, {})
             lid = f"osm__{gb}_{la.slug(name)}"
