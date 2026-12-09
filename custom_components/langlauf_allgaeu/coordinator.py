@@ -2244,8 +2244,9 @@ class LanglaufCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             nach_gebiet.setdefault(l["gebiet"], []).append(l)
         # Punkte aller schon zugeordneten Verläufe (grob gerastert ~100 m) – zum Erkennen von Doppelungen
         belegt: set[tuple[int, int]] = set()
-        for w in self.geometrie.get("wege", []):
-            if w.get("lp"):
+        self._osm_ziel = {}  # vorherige OSM-Loipen nicht als „bekannt“ zählen
+        for w in self.geometrie_daten():  # OSM + Loipenportal + Outdooractive + allgaeu.de
+            if w.get("lp") and not str(w["lp"]).startswith("osm__"):
                 for pkt in w.get("c") or []:
                     belegt.add((round(pkt[0] * 1000), round(pkt[1] * 700)))
 
