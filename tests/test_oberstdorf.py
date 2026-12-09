@@ -53,3 +53,13 @@ def test_meldung_und_status():
     assert m2["skating"] == "nicht" and not m2["teilweise"]
     keine = next(x for x in d["loipen"] if x["verbindung"] == "C-E")
     assert zf.meldung_oberstdorf(keine, d["seitenstand"], None, True, True)["skating"] is None
+
+
+def test_teilweise_kein_widerspruch():
+    import sys as _s
+    from datetime import datetime
+    test_meldung_und_status()  # lädt ll.zusammenfuehrung
+    zf = _s.modules["ll.zusammenfuehrung"]
+    a = {"quelle": "loipenportal", "skating": "nicht", "klassisch": "nicht", "gemeldet_am": "2026-12-09T17:30:00"}
+    b = {"quelle": "oberstdorf", "skating": "gespurt", "klassisch": "gespurt", "gemeldet_am": "2026-12-09T08:30:00", "teilweise": True}
+    assert zf.zusammenfuehren([a, b], datetime(2026, 12, 9, 23, 0))["widerspruch"] == []

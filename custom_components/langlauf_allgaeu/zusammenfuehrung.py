@@ -150,6 +150,8 @@ def _aussagekraeftig(m: dict) -> bool:
 
 
 def _widerspricht(a: dict, b: dict) -> bool:
+    if a.get("teilweise") or b.get("teilweise"):
+        return False  # „teilweise gespurt“ und „nicht gespurt“ schließen sich nicht aus
     for t in ("skating", "klassisch"):
         if a.get(t) and b.get(t) and a[t] != b[t]:
             return True

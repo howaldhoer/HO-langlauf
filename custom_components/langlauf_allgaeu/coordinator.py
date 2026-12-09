@@ -1782,7 +1782,7 @@ class LanglaufCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 if ziel not in hat:
                     ziel = None
                 q["_ziel"] = ziel
-                if not ziel:
+                if not ziel and not q.get("verbindung"):  # Verbindungsstücke nie in Hauptloipen melden
                     rest.append({"key": q["fid"], "name": q["name"], "gebiete": ["oberstdorf", "tiefenbach"], "punkte": None, "km": q.get("km")})
             zuo = zf.zuordnen(rest, alle, self.zuordnung_korrekturen, "oberstdorf") if rest else {}
             g = self.daten["gebiete"].get("oberstdorf", {})
