@@ -2049,6 +2049,8 @@ class LanglaufCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 f"Verlauf: Outdooractive-Tour „{z.get('name')}“ von {z.get('autor') or '?'}" + (" (Community-Tour)" if community else "")
             )
 
+        # Benannte OSM-Strecken ohne Loipe: als eigene Loipe (nur Verlauf, keine Meldung)
+        neue.extend(self._osm_loipen(alle + neue, meldungen))
         alle.extend(neue)
         # recherchierte Startpunkte gelten auch für Loipen, die nur in anderen Quellen stehen
         for l in alle:
@@ -2221,9 +2223,67 @@ class LanglaufCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             "fahrzeit_namensnennung": fz.NAMENSNENNUNG,
         }
 
+    _OSM_STUECK = ("brücke", "bruecke", "anstieg", "zubringer", "zufahrt", "abzweig", "übungs", "uebungs", "weg ", "parkplatz")
+
+    def _osm_loipen(self, bekannt: list[dict], meldungen: dict) -> list[dict]:
+        """Benannte, keiner Loipe zugeordnete OSM-Abschnitte je Gebiet und Name zu eigenen Loipen bündeln.
+
+        Ohne Meldung (Status „keine Meldung“), Startpunkt am längsten Abschnitt. Kurze Stücke
+        (< 1,5 km) und Namen, die zu einer vorhandenen Loipe im Gebiet passen, bleiben weg.
+        """
+        gruppen: dict[tuple[str, str], list[dict]] = {}
+        for w in self.geometrie.get("wege", []):
+            name = (w.get("n") or "").strip()
+            if w.get("lp") or not w.get("gb") or not name or len(w.get("c") or []) < 2:
+                continue
+            if any(x in (name.lower() + " ") for x in self._OSM_STUECK):
+                continue
+            gruppen.setdefault((w["gb"], geo.normiere(name)), []).append(w)
+        nach_gebiet: dict[str, list[dict]] = {}
+        for l in bekannt:
+            nach_gebiet.setdefault(l["gebiet"], []).append(l)
+        self._osm_ziel = {}
+        neu = []
+        for (gb, norm), teile in gruppen.items():
+            laenge = sum(
+                sum(geo.entfernung_km(a[0], a[1], b[0], b[1]) for a, b in zip(w["c"], w["c"][1:])) for w in teile
+            )
+            if laenge < 1.5:
+                continue
+            name = teile[0]["n"].strip()
+            if any(max(geo.namens_aehnlichkeit(l["name"], name), geo.namens_aehnlichkeit(name, l["name"])) >= 0.75
+                   for l in nach_gebiet.get(gb, [])):
+                continue
+            g = self.daten["gebiete"].get(gb, {})
+            lid = f"osm__{gb}_{la.slug(name)}"
+            if lid in meldungen:
+                continue
+            laengster = max(teile, key=lambda w: len(w["c"]))
+            technik = {x for w in teile for x in (w.get("g") or "").split("+") if x}
+            km = round(laenge, 1)
+            neu.append({
+                "id": lid, "gebiet": gb, "herkunft": "osm",
+                "name": name, "kurzname": name, "ort": g.get("name"),
+                "titel": name,
+                "beschreibung": "Nur als Verlauf in OpenStreetMap eingetragen – keine Loipenmeldung, Status unbekannt.",
+                "startpunkt": None,
+                "skating_km": km if ("skating" in technik or not technik) else None,
+                "klassisch_km": km if ("classic" in technik or not technik) else None,
+                "technik_unbekannt": not technik,
+                "lat": laengster["c"][0][0], "lon": laengster["c"][0][1], "genau": "strecke",
+                "verortung_quelle": "OpenStreetMap-Verlauf", "osm_abschnitte": len(teile),
+                "links": [],
+            })
+            meldungen[lid] = []
+            for w in teile:
+                self._osm_ziel[w["id"]] = lid
+        return neu
+
     def geometrie_daten(self) -> list[dict]:
         """OSM-Abschnitte plus offizielle Loipenportal-Verläufe (mit Loipenzuordnung)."""
-        wege = list(self.geometrie.get("wege", []))
+        osm_ziel = getattr(self, "_osm_ziel", {}) or {}
+        wege = [{**w, "lp": osm_ziel[w["id"]]} if not w.get("lp") and w.get("id") in osm_ziel else w
+                for w in self.geometrie.get("wege", [])]
         portal = self.geometrie.get("portal", {})
         if portal and getattr(self, "auswertung", None):
             # sid -> Loipen-ID aus der letzten Auswertung

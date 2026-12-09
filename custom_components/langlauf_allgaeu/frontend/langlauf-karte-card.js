@@ -1462,7 +1462,8 @@ class LanglaufKarteCard extends HTMLElement {
       if (!this._wegSichtbar(w)) continue;
       const loipe = w.lp ? this._loipen[w.lp] : null;
       const g = w.gb ? this._daten.gebiete[w.gb] : null;
-      const status = loipe ? loipe.status : g ? g.status : "unbekannt";
+      // Ohne Loipe gibt es keine eigene Meldung – nie die Gebietsfarbe übernehmen (sonst „grün“ ohne Grund)
+      const status = loipe ? loipe.status : "unbekannt";
       const frisch = (loipe ? this._daten.gebiete[loipe.gebiet] : g)?.frische === "aktuell";
       const skatingStrecke = (w.g || "").includes("skating");
       const linie = L.polyline(w.c, {
@@ -1476,13 +1477,12 @@ class LanglaufKarteCard extends HTMLElement {
       const titel = loipe ? loipe.titel : w.n || "Loipenabschnitt";
       if (QUELLE_LINIE[w.q]) linie.setStyle({ weight: 5, opacity: frisch ? 0.95 : 0.75 });
       linie.bindTooltip(
-        `<b>${esc(titel)}</b><br>${esc(technik)}${w.l ? " · beleuchtet" : ""}${loipe ? ` · ${esc(loipe.status_text)}` : g ? ` · Gebiet ${esc(g.name)}` : ""}${
+        `<b>${esc(titel)}</b><br>${esc(technik)}${w.l ? " · beleuchtet" : ""}${loipe ? ` · ${esc(loipe.status_text)}` : ` · keiner Loipe zugeordnet, kein Status${g ? ` (nahe ${esc(g.name)})` : ""}`}${
           loipe && w.n && w.n !== loipe.kurzname ? `<br><span style="opacity:.7">${QUELLE_LINIE[w.q] || "OSM"}: ${esc(w.n)}</span>` : QUELLE_LINIE[w.q] ? `<br><span style="opacity:.7">offizieller Verlauf (${QUELLE_LINIE[w.q]})</span>` : ""
         }`,
         { sticky: true }
       );
       if (loipe) linie.on("click", (e) => this._antippen(loipe.id, false, [e.latlng.lat, e.latlng.lng]));
-      else if (w.gb) linie.on("click", () => this._zeigeGebiet(w.gb, false));
       linie.addTo(this._wegeEbene);
     }
   }
