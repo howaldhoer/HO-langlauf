@@ -958,7 +958,7 @@ class LanglaufKarteCard extends HTMLElement {
         if (i1 < i0) stueck = stueck.reverse(); // in Tipp-Richtung
         const [ra, dA] = naechst(route, stueck[0]);
         const [rb, dB] = naechst(route, stueck[stueck.length - 1]);
-        const NAH = 30;
+        const NAH = 50; // Durchgänge streuen um die Route, Tipps dürfen daneben liegen
         verlauf.push(route);
         if (dA <= NAH && dB <= NAH) {
           if (ra === rb || m(route[ra], route[rb]) < 25) {
