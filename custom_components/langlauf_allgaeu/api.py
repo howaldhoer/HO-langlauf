@@ -131,6 +131,8 @@ class LanglaufTagebuchView(HomeAssistantView):
                 return self.json(await c.async_uhren_typen())
             if aktion == "pruefen":
                 return self.json(await c.async_pruefen_antwort(str(d.get("schluessel")), bool(d.get("ja"))))
+            if aktion == "als_spur":
+                return self.json(await c.async_eintrag_als_spur(str(d.get("id"))))
             if aktion == "aendern":
                 await c.async_eintrag_aendern(str(d.get("id")), d)
                 return self.json({"ok": True})

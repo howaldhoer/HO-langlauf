@@ -772,7 +772,7 @@ class LanglaufKarteCard extends HTMLElement {
           <td>${datum(e.datum)}<div class="klein">${esc((e.laeufer || []).join(" & ") || "ohne Namen")}</div></td>
           <td>${kmT(e.km)}<div class="klein">${e.dauer_min != null ? std(e.dauer_min) : ""}${e.hm_auf != null ? ` · ${e.hm_auf} Hm` : ""}</div></td>
           <td>${SICHER[e.sicherheit] || ""} ${e.loipe_titel ? esc(e.loipe_titel) : `<span class="klein">Loipe unbekannt</span>`}<div class="klein">${esc(e.sicherheit || "")}${e.quelle === "spur" ? " · aus Spur-Upload" : e.quelle === "uhr" ? " · ⌚ automatisch" : ""}</div></td>
-          <td style="white-space:nowrap"><button data-tbedit="${esc(e.id)}" title="Loipe ändern">✏️</button><button data-tbweg="${esc(e.id)}" title="Eintrag löschen">🗑</button></td></tr>
+          <td style="white-space:nowrap">${e.loipe && e.quelle !== "spur" ? `<button data-tbspur="${esc(e.id)}" title="${e.als_spur ? "Schon als Loipenspur übernommen – erneut übernehmen" : "Als Spur dieser Loipe übernehmen"}">${e.als_spur ? "📍✓" : "📍"}</button>` : ""}<button data-tbedit="${esc(e.id)}" title="Loipe ändern">✏️</button><button data-tbweg="${esc(e.id)}" title="Eintrag löschen">🗑</button></td></tr>
           <tr id="edit-${esc(e.id)}" style="display:none"><td colspan="4"><select data-tbloipe="${esc(e.id)}" style="max-width:100%"><option value="">– keine / unbekannt –</option>${loipenOpt.map((l) => `<option value="${esc(l.id)}" ${l.id === e.loipe ? "selected" : ""}>${esc(l.titel)}</option>`).join("")}</select></td></tr>`).join("")}</table>
       <div class="hinweis">📍 eigene Spur · ✅ sicher erkannt (Großteil der Strecke auf der Loipe) · ❔ vermutlich · ✋ von Hand · Für Kilometer und Stunden zählt jede Aktivität, egal ob eine Loipe erkannt wurde.</div>
     </div>`;
@@ -809,6 +809,20 @@ class LanglaufKarteCard extends HTMLElement {
     }));
     el.querySelectorAll("[data-tbloipe]").forEach((sel) => sel.addEventListener("change", async () => {
       await this._hass.callApi("POST", "langlauf_allgaeu/tagebuch", { aktion: "aendern", id: sel.dataset.tbloipe, loipe: sel.value || null });
+      this._zeigeTagebuch(s);
+    }));
+    el.querySelectorAll("[data-tbspur]").forEach((b) => b.addEventListener("click", async () => {
+      const e = eintraege.find((x) => x.id === b.dataset.tbspur);
+      if (!confirm(`Diese Aufzeichnung als Spur für „${e?.loipe_titel || "die Loipe"}“ übernehmen?\n\nSie gilt dann als neuer Verlauf und Startpunkt dieser Loipe (frühere Spuren bleiben als Versionen erhalten).`)) return;
+      b.disabled = true;
+      b.textContent = "…";
+      try {
+        const r = await this._hass.callApi("POST", "langlauf_allgaeu/tagebuch", { aktion: "als_spur", id: b.dataset.tbspur });
+        alert(`Übernommen: ${String(r.km).replace(".", ",")} km${r.runden > 1 ? ` (${r.runden} Runden erkannt, eine Runde gilt)` : ""}.`);
+        await this._ladeDaten?.();
+      } catch (err) {
+        alert(err?.body?.message || err.message || err);
+      }
       this._zeigeTagebuch(s);
     }));
     el.querySelectorAll("[data-tbweg]").forEach((b) => b.addEventListener("click", async () => {

@@ -1236,7 +1236,8 @@ class LanglaufCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 e["hinweise"].append(f"Achtung: Spur liegt {naechst:.1f} km vom bisherigen Startpunkt entfernt – richtige Loipe?")
         return e
 
-    async def async_spur_speichern(self, lid: str, text: str, dateiname: str | None, laeufer: list | None = None) -> dict:
+    async def async_spur_speichern(self, lid: str, text: str, dateiname: str | None, laeufer: list | None = None,
+                                   ins_tagebuch: bool = True) -> dict:
         e = await self.async_spur_vorschau(lid, text)
         e["laeufer"] = [str(n)[:40] for n in (laeufer or [])][:6]
         e.update(hochgeladen=dt_util.utcnow().isoformat(), datei=(dateiname or "")[:120],
@@ -1245,11 +1246,12 @@ class LanglaufCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         eintrag["versionen"] = ([e] + (eintrag.get("versionen") or []))[: self.MAX_SPUREN]
         await self._spuren_store.async_save(self.spuren)
         # jede hochgeladene Spur zählt auch fürs Tagebuch (ganze Aufzeichnung)
-        try:
-            a = await self.hass.async_add_executor_job(tb.auswerten, text)
-            await self._tagebuch_eintragen(a, e["laeufer"], lid, "eigene Spur", 1.0, "spur", dateiname)
-        except ValueError:
-            pass
+        if ins_tagebuch:
+            try:
+                a = await self.hass.async_add_executor_job(tb.auswerten, text)
+                await self._tagebuch_eintragen(a, e["laeufer"], lid, "eigene Spur", 1.0, "spur", dateiname)
+            except ValueError:
+                pass
         self._auswerten()
         self._melden()
         self.hass.async_create_background_task(self._nach_spur(), f"{DOMAIN}_spur_nachlauf")
@@ -1304,6 +1306,8 @@ class LanglaufCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                "km": a.get("km"), "hm_auf": a.get("hm_auf"), "laeufer": [str(n)[:40] for n in (laeufer or [])][:6],
                "loipe": lid, "sicherheit": sicherheit if lid else "unbekannt", "anteil": anteil, "quelle": quelle,
                "datei": (datei or "")[:120], "hochgeladen": dt_util.utcnow().isoformat(), "c": a.get("c") or []}
+        if a.get("iv_id"):
+            neu["iv_id"] = str(a["iv_id"])
         if tb.doppelt(neu, self.tagebuch["eintraege"]):
             return {"doppelt": True}
         self.tagebuch["eintraege"].append(neu)
@@ -1401,6 +1405,7 @@ class LanglaufCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                     if daten["c"]:
                         linien, starts = self._loipen_linien()
                         zuo = await self.hass.async_add_executor_job(tb.zuordnen, daten["c"], linien, starts)
+                    daten["iv_id"] = a.get("id")
                     r = await self._tagebuch_eintragen(daten, [k["name"]], zuo["loipe"], zuo["sicherheit"], zuo["anteil"],
                                                        "uhr", a.get("name"))
                     importiert[schluessel] = True
@@ -1467,6 +1472,57 @@ class LanglaufCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             except Exception as err:  # noqa: BLE001
                 erg[k["name"]] = {"fehler": str(err)}
         return erg
+
+    async def async_eintrag_als_spur(self, eid: str) -> dict:
+        """Ausdrücklicher Nutzerwunsch: Aufzeichnung eines Tagebuch-Eintrags als Spur seiner Loipe übernehmen.
+
+        Für Uhren-Einträge wird die Original-GPX von intervals.icu geholt (volle Auflösung);
+        sonst wird die gespeicherte, vereinfachte Linie verwendet.
+        """
+        e = next((x for x in self.tagebuch["eintraege"] if x["id"] == eid), None)
+        if not e:
+            raise ValueError("Eintrag nicht gefunden")
+        if not e.get("loipe"):
+            raise ValueError("Dem Eintrag ist keine Loipe zugeordnet – erst über ✏️ die Loipe wählen.")
+        text = None
+        if e.get("quelle") == "uhr":
+            konten = ((getattr(self, "config_entry", None) and self.config_entry.options) or {}).get("konten", [])
+            for k in konten:
+                if k["name"] not in (e.get("laeufer") or []):
+                    continue
+                auth = aiohttp.BasicAuth("API_KEY", k["api_key"])
+                aid = e.get("iv_id")
+                if not aid and e.get("datum"):  # ältere Einträge: Aktivität über Datum und Startzeit finden
+                    async with self._session.get(iv.liste_url(k.get("athlet")), auth=auth,
+                                                 params={"oldest": e["datum"], "newest": e["datum"]},
+                                                 timeout=aiohttp.ClientTimeout(total=30)) as antwort:
+                        liste = await antwort.json(content_type=None) if antwort.status == 200 else []
+                    for a in liste or []:
+                        try:
+                            t = dt_util.parse_datetime(a.get("start_date") or "")
+                            t0 = dt_util.parse_datetime(e.get("start") or "")
+                        except (TypeError, ValueError):
+                            continue
+                        if t and t0 and abs((t - t0).total_seconds()) < 180:
+                            aid = a.get("id")
+                            break
+                if aid:
+                    async with self._session.get(iv.gpx_url(aid), auth=auth, timeout=aiohttp.ClientTimeout(total=60)) as gx:
+                        if gx.status == 200:
+                            text = await gx.text()
+                            e["iv_id"] = str(aid)
+                if text:
+                    break
+        if not text:
+            pkt = e.get("c") or []
+            if len(pkt) < 10:
+                raise ValueError("Keine Aufzeichnung vorhanden")
+            text = "<gpx><trk><trkseg>" + "".join(f'<trkpt lat="{la}" lon="{lo}"></trkpt>' for la, lo in pkt) + "</trkseg></trk></gpx>"
+        erg = await self.async_spur_speichern(e["loipe"], text, e.get("datei") or "Uhr-Aufzeichnung", e.get("laeufer"),
+                                              ins_tagebuch=False)  # steht ja schon im Tagebuch
+        e["als_spur"] = dt_util.utcnow().isoformat()
+        await self._tagebuch_store.async_save(self.tagebuch)
+        return {"ok": True, "km": erg.get("km"), "runden": erg.get("runden"), "loipe": e["loipe"]}
 
     def tagebuch_spur(self, eid: str) -> list:
         return next((e.get("c") or [] for e in self.tagebuch["eintraege"] if e["id"] == eid), [])
