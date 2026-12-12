@@ -128,41 +128,80 @@ def _zellen(pkt: list) -> set:
 def kernrunde(pkt: list, kum: list) -> dict | None:
     """Die „sauberste“ Runde aus einer Aufzeichnung mit mehreren Runden.
 
-    Runden zwischen zwei gleichgerichteten Durchgängen an mehreren Ankerpunkten bilden;
-    jede Runde wird gegen alle anderen derselben Ankerwahl geprüft. Gewählt wird die Runde,
-    deren Punkte am häufigsten auch von den anderen Runden befahren werden. Einlaufen,
-    Zusatzschleifen und Hin-und-her-Stücke kommen nur in einzelnen Runden vor und senken die Wertung.
-    Ergebnis: {"s", "e", "runden", "laenge", "deckung"} oder None (keine wiederholte Runde).
+    1. An mehreren Ankerpunkten Runden zwischen gleichgerichteten Durchgängen bilden.
+    2. Je Ankerwahl: Konsens = Stellen, die mindestens die Hälfte der Runden befahren.
+       Wertung der Ankerwahl = Runden × typische Rundenlänge × Übereinstimmung – also wie viel
+       der Aufzeichnung sich durch wiederholtes Rundenlaufen erklärt. Kleine Übungskringel
+       oder Teilstücke erklären wenig und verlieren gegen die eigentliche Runde.
+    3. In der besten Ankerwahl die Runde mit der größten Übereinstimmung zum Konsens
+       (Einlaufen, Zusatzschleifen, Abkürzungen und Hin-und-her liegen außerhalb des Konsens).
+    Ergebnis: {"s", "e", "runden", "laenge", "deckung"} oder None.
     """
     n = len(pkt)
     if n < 20:
         return None
     gesamt = kum[-1]
-    beste = None
-    anker_liste = sorted({next(i for i, k in enumerate(kum) if k >= gesamt * t) for t in (0.08, 0.15, 0.22, 0.3, 0.38, 0.46, 0.54, 0.62, 0.7)})
+    beste_wahl = None
+    anker_liste = sorted({next(i for i, k in enumerate(kum) if k >= gesamt * t)
+                          for t in (0.06, 0.12, 0.18, 0.24, 0.3, 0.36, 0.42, 0.48, 0.54, 0.6, 0.66, 0.72, 0.78)})
     for anker in anker_liste:
         d = _durchgaenge(pkt, kum, anker)
-        if len(d) < 3:  # mindestens zwei vollständige Runden zum Vergleichen
+        if len(d) < 3:  # mindestens zwei vollständige Runden
             continue
         runden = [(d[i], d[i + 1]) for i in range(len(d) - 1)]
-        zellen = [_zellen(pkt[s:e + 1]) for s, e in runden]
         laengen = [kum[e] - kum[s] for s, e in runden]
-        for i, (s, e) in enumerate(runden):
-            andere = [z for j, z in enumerate(zellen) if j != i]
-            gew = tot = 0.0
+        zellen = [_zellen(pkt[s:e + 1]) for s, e in runden]
+        zaehl: dict = {}
+        for z in zellen:
+            for c in z:
+                zaehl[c] = zaehl.get(c, 0) + 1
+        schwelle = max(2, math.ceil(len(runden) / 2))
+        konsens = {c for c, k in zaehl.items() if k >= schwelle}
+        if not konsens:
+            continue
+        guete = []
+        for (s, e), z in zip(runden, zellen):
+            drin = tot = 0.0
             for k in range(s, e):
                 L = kum[k + 1] - kum[k]
-                zk = _zelle(pkt[k])
-                gew += L * sum(zk in z for z in andere) / len(andere)
                 tot += L
-            deckung = gew / tot if tot else 0
-            kandidat = (round(deckung, 2), -laengen[i], len(runden), s, e)
-            if beste is None or kandidat > beste:
-                beste = kandidat
-    if not beste or beste[0] < 0.6:
+                if _zelle(pkt[k]) in konsens:
+                    drin += L
+            praezision = drin / tot if tot else 0
+            vollst = len(z & konsens) / len(konsens)
+            f1 = 2 * praezision * vollst / (praezision + vollst) if praezision + vollst else 0
+            guete.append((f1, praezision))
+        typisch = sorted(laengen)[len(laengen) // 2]
+        mittel = sum(g[0] for g in guete) / len(guete)
+        wertung = len(runden) * typisch * mittel
+        nr = max(range(len(runden)), key=lambda i: (round(guete[i][0], 3), -abs(laengen[i] - typisch)))
+        kandidat = (wertung, runden[nr], len(runden), laengen[nr], guete[nr][0])
+        if beste_wahl is None or kandidat[0] > beste_wahl[0]:
+            beste_wahl = kandidat
+    if not beste_wahl or beste_wahl[4] < 0.6:
         return None
-    deckung, minus_l, anzahl, s, e = beste
-    return {"s": s, "e": e, "runden": anzahl, "laenge": -minus_l, "deckung": deckung}
+    _, (s, e), anzahl, laenge, f1 = beste_wahl
+    return {"s": s, "e": e, "runden": anzahl, "laenge": laenge, "deckung": f1}
+
+
+def _zacken_weg(runde: list, max_umweg_m: float = 200, nah_m: float = 12) -> list:
+    """Kurze Abstecher/Kringel entfernen: Kommt die Spur nach höchstens max_umweg_m wieder
+    auf nah_m an eine frühere Stelle zurück, wird das Stück dazwischen gestrichen."""
+    if len(runde) < 10:
+        return runde
+    kum = _kum(runde)
+    gesamt = kum[-1]
+    erg, i = [], 0
+    while i < len(runde):
+        erg.append(runde[i])
+        sprung = None
+        j = i + 2
+        while j < len(runde) and kum[j] - kum[i] <= min(max_umweg_m, gesamt * 0.3):
+            if _m(runde[i], runde[j]) < nah_m and kum[j] - kum[i] > 3 * nah_m:
+                sprung = j
+            j += 1
+        i = sprung if sprung else i + 1
+    return erg
 
 
 def _drehen(runde: list, ziel) -> list:
@@ -238,13 +277,16 @@ def auswerten(text: str) -> dict:
     hinweise = []
     kr = kernrunde(pkt, kum)
     if kr:
-        auswahl = _drehen(pkt[kr["s"]:kr["e"] + 1], pkt[0])
+        runde = pkt[kr["s"]:kr["e"] + 1]
+        weit = max(runde, key=lambda q: _m(q, pkt[0]))  # Naht erst weit weg vom Einstieg legen …
+        runde = _zacken_weg(_drehen(runde, weit))  # … dann Zacken entfernen (auch die am Einstieg)
+        auswahl = _drehen(runde, pkt[0])  # Start dort, wo die Aufzeichnung auf die Runde trifft
         runden_anzahl = kr["runden"]
-        hinweise.append(f"{kr['runden']} Runden erkannt – sauberste Runde übernommen ({kr['laenge'] / 1000:.2f} km, "
-                        f"{round(kr['deckung'] * 100)} % von den anderen Runden bestätigt)")
+        hinweise.append(f"{kr['runden']} Runden erkannt – sauberste Runde übernommen ({_kum(auswahl)[-1] / 1000:.2f} km, "
+                        f"{round(kr['deckung'] * 100)} % Übereinstimmung mit allen Runden)")
         weg = gesamt - kr["laenge"] * kr["runden"]
         if weg > 150:
-            hinweise.append(f"Etwa {weg / 1000:.1f} km Einlaufen, Zusatzschleifen oder Hin-und-her nicht übernommen")
+            hinweise.append(f"Etwa {weg / 1000:.1f} km Zustieg, Einlaufen, Abkürzungen, Zusatzschleifen oder Hin-und-her nicht übernommen".replace(".", ","))
         return _ergebnis(daten, roh, auswahl, gesamt, runden_anzahl, hinweise)
 
     # Runden suchen: Anker an mehreren Stellen probieren (Zustieg am Anfang umgehen)
