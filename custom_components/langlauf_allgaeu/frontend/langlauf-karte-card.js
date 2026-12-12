@@ -874,6 +874,29 @@ class LanglaufKarteCard extends HTMLElement {
       return erg;
     };
     const aufz = dicht((v.gesamt_c || []).map((p) => [p[0], p[1]]));
+    const aufzKum = aufz.map(() => 0);
+    for (let i = 1; i < aufz.length; i++) aufzKum[i] = aufzKum[i - 1] + m(aufz[i - 1], aufz[i]);
+    // alle Stellen der Aufzeichnung nahe einem Tipp – aus allen übereinanderliegenden Durchgängen
+    const nahe = (p, radius = 30) => {
+      const erg = [];
+      aufz.forEach((q, i) => {
+        if (m(q, p) <= radius) erg.push(i);
+      });
+      if (!erg.length) erg.push(naechst(aufz, p)[0]);
+      return erg;
+    };
+    // kürzestes Stück der Aufzeichnung, das beide Tipp-Stellen verbindet
+    const kuerzestesStueck = (pA, pB) => {
+      const A = nahe(pA), B = nahe(pB);
+      const luft = m(pA, pB);
+      let best = null;
+      for (const i of A) for (const j of B) {
+        const d = Math.abs(aufzKum[j] - aufzKum[i]);
+        if (d < Math.max(10, luft * 0.8)) continue; // derselbe Punkt bzw. zu kurz
+        if (!best || d < best.d) best = { i, j, d };
+      }
+      return best;
+    };
     let route = dicht(v.c.map((p) => [p[0], p[1]]));
     const verlauf = [];
     let modus = null, ersterKlick = null, geaendert = false;
@@ -923,13 +946,14 @@ class LanglaufKarteCard extends HTMLElement {
         const [ia, da] = naechst(aufz, p);
         if (da > 40) return info("Bitte direkt auf die lila Aufzeichnung tippen.");
         if (!ersterKlick) {
-          ersterKlick = { i: ia, p: aufz[ia] };
+          ersterKlick = { i: ia, p: aufz[ia], tipp: p };
           zeichnen();
           return info();
         }
-        const i0 = ersterKlick.i, i1 = ia;
+        const paar = kuerzestesStueck(ersterKlick.tipp, p);
         ersterKlick = null;
-        if (Math.abs(i1 - i0) < 2) return (zeichnen(), info("Das Stück ist zu kurz."));
+        if (!paar) return (zeichnen(), info("Das Stück ist zu kurz."));
+        const i0 = paar.i, i1 = paar.j;
         let stueck = aufz.slice(Math.min(i0, i1), Math.max(i0, i1) + 1);
         if (i1 < i0) stueck = stueck.reverse(); // in Tipp-Richtung
         const [ra, dA] = naechst(route, stueck[0]);
@@ -941,10 +965,35 @@ class LanglaufKarteCard extends HTMLElement {
             // Schleife: an der Stelle einfügen
             route = [...route.slice(0, ra + 1), ...stueck, ...route.slice(ra + 1)];
           } else {
-            const { r, a, b } = bogen(route, ra, rb);
-            const start = r[a], ende = r[b];
-            const s2 = m(stueck[0], start) <= m(stueck[0], ende) ? stueck : [...stueck].reverse();
-            route = [...r.slice(0, a + 1), ...s2, ...r.slice(b)];
+            // Verbindung zwischen zwei Stellen der Route: nachfragen, wie sie gemeint ist
+            verlauf.pop();
+            const vorher = route;
+            const vorschau = L.polyline(stueck, { renderer: this._linienRenderer, color: "#00b0ff", weight: 6, opacity: 0.95, interactive: false }).addTo(ebene);
+            const meld = box.querySelector("#spmeld");
+            meld.innerHTML = `Blau = gewähltes Stück (${Math.round(laenge(stueck))} m). Wie ist es gemeint?<br>
+              <button id="spersetz">Statt des kürzeren Bogens</button> <button id="spabst">Zusätzlich (hin und zurück)</button> <button id="spweg">Verwerfen</button>`;
+            const fertig = () => {
+              vorschau.remove();
+              zeichnen();
+              info();
+            };
+            meld.querySelector("#spersetz").addEventListener("click", () => {
+              verlauf.push(vorher);
+              const { r, a, b } = bogen(vorher, ra, rb);
+              const s2 = m(stueck[0], r[a]) <= m(stueck[0], r[b]) ? stueck : [...stueck].reverse();
+              route = [...r.slice(0, a + 1), ...s2, ...r.slice(b)];
+              geaendert = true;
+              fertig();
+            });
+            meld.querySelector("#spabst").addEventListener("click", () => {
+              verlauf.push(vorher);
+              const s2 = m(stueck[0], vorher[ra]) <= m(stueck[stueck.length - 1], vorher[ra]) ? stueck : [...stueck].reverse();
+              route = [...vorher.slice(0, ra + 1), ...s2, ...[...s2].reverse(), ...vorher.slice(ra + 1)];
+              geaendert = true;
+              fertig();
+            });
+            meld.querySelector("#spweg").addEventListener("click", fertig);
+            return;
           }
         } else if (dA <= NAH || dB <= NAH) {
           // Zustieg: Stück endet auf der Route, Start rückt an das freie Ende
