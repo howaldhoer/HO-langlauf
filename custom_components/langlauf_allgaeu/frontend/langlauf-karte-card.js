@@ -822,15 +822,16 @@ class LanglaufKarteCard extends HTMLElement {
         this._hervorEbene.clearLayers();
         const L = this._L;
         if (v.gesamt_c?.length) L.polyline(v.gesamt_c, { renderer: this._linienRenderer, color: "#8e24aa", weight: 3, opacity: 0.45, dashArray: "4 6", interactive: false }).addTo(this._hervorEbene);
-        const runde = L.polyline(v.c, { renderer: this._linienRenderer, color: "#00c853", weight: 6, opacity: 0.95, interactive: false }).addTo(this._hervorEbene);
-        L.circleMarker(v.c[0], { radius: 8, color: "#fff", weight: 2, fillColor: "#00c853", fillOpacity: 1 }).bindTooltip("Startpunkt").addTo(this._hervorEbene);
+        L.polyline(v.c, { renderer: this._linienRenderer, color: "#3e2723", weight: 9, opacity: 0.85, interactive: false }).addTo(this._hervorEbene);
+        const runde = L.polyline(v.c, { renderer: this._linienRenderer, color: "#ffd600", weight: 5, opacity: 1, interactive: false }).addTo(this._hervorEbene);
+        L.circleMarker(v.c[0], { radius: 9, color: "#3e2723", weight: 3, fillColor: "#ffd600", fillOpacity: 1 }).bindTooltip("Startpunkt").addTo(this._hervorEbene);
         this._karteAuf?.();
         this._karte.fitBounds(runde.getBounds(), { maxZoom: 16, padding: [30, 30] });
         box.scrollIntoView?.({ behavior: "smooth", block: "nearest" });
-        box.innerHTML = `<div style="margin-top:8px;padding:8px;border:2px solid #00c853;border-radius:8px">
+        box.innerHTML = `<div style="margin-top:8px;padding:8px;border:2px solid #ffd600;border-radius:8px">
           <b>📍 Vorschlag für „${esc(v.loipe_titel || e?.loipe_titel || "die Loipe")}“</b>
           <div>${String(v.km).replace(".", ",")} km${v.runden > 1 ? ` · aus ${v.runden} Runden` : ""}${v.hoehe ? ` · ${esc(PROFIL[v.hoehe.stufe] ? profilText(v.hoehe) : "")}` : ""}</div>
-          <div class="klein">Grün = übernommene Runde mit Startpunkt, lila gestrichelt = ganze Aufzeichnung.</div>
+          <div class="klein">Gold = übernommene Runde mit Startpunkt, lila gestrichelt = ganze Aufzeichnung.</div>
           ${(v.hinweise || []).map((h) => `<div class="klein">• ${esc(h)}</div>`).join("")}
           <div style="margin-top:6px"><button id="spja">Als Spur übernehmen</button> <button id="spnein">Abbrechen</button></div></div>`;
         box.querySelector("#spnein").addEventListener("click", () => this._zeigeTagebuch(s));
