@@ -812,18 +812,44 @@ class LanglaufKarteCard extends HTMLElement {
       this._zeigeTagebuch(s);
     }));
     el.querySelectorAll("[data-tbspur]").forEach((b) => b.addEventListener("click", async () => {
-      const e = eintraege.find((x) => x.id === b.dataset.tbspur);
-      if (!confirm(`Diese Aufzeichnung als Spur für „${e?.loipe_titel || "die Loipe"}“ übernehmen?\n\nSie gilt dann als neuer Verlauf und Startpunkt dieser Loipe (frühere Spuren bleiben als Versionen erhalten).`)) return;
+      const eid = b.dataset.tbspur;
+      const e = eintraege.find((x) => x.id === eid);
       b.disabled = true;
       b.textContent = "…";
+      const box = el.querySelector("#tbvorschau");
       try {
-        const r = await this._hass.callApi("POST", "langlauf_allgaeu/tagebuch", { aktion: "als_spur", id: b.dataset.tbspur });
-        alert(`Übernommen: ${String(r.km).replace(".", ",")} km${r.runden > 1 ? ` (${r.runden} Runden erkannt, eine Runde gilt)` : ""}.`);
-        await this._ladeDaten?.();
+        const v = await this._hass.callApi("POST", "langlauf_allgaeu/tagebuch", { aktion: "als_spur", id: eid, vorschau: true });
+        this._hervorEbene.clearLayers();
+        const L = this._L;
+        if (v.gesamt_c?.length) L.polyline(v.gesamt_c, { renderer: this._linienRenderer, color: "#8e24aa", weight: 3, opacity: 0.45, dashArray: "4 6", interactive: false }).addTo(this._hervorEbene);
+        const runde = L.polyline(v.c, { renderer: this._linienRenderer, color: "#00c853", weight: 6, opacity: 0.95, interactive: false }).addTo(this._hervorEbene);
+        L.circleMarker(v.c[0], { radius: 8, color: "#fff", weight: 2, fillColor: "#00c853", fillOpacity: 1 }).bindTooltip("Startpunkt").addTo(this._hervorEbene);
+        this._karteAuf?.();
+        this._karte.fitBounds(runde.getBounds(), { maxZoom: 16, padding: [30, 30] });
+        box.scrollIntoView?.({ behavior: "smooth", block: "nearest" });
+        box.innerHTML = `<div style="margin-top:8px;padding:8px;border:2px solid #00c853;border-radius:8px">
+          <b>📍 Vorschlag für „${esc(v.loipe_titel || e?.loipe_titel || "die Loipe")}“</b>
+          <div>${String(v.km).replace(".", ",")} km${v.runden > 1 ? ` · aus ${v.runden} Runden` : ""}${v.hoehe ? ` · ${esc(PROFIL[v.hoehe.stufe] ? profilText(v.hoehe) : "")}` : ""}</div>
+          <div class="klein">Grün = übernommene Runde mit Startpunkt, lila gestrichelt = ganze Aufzeichnung.</div>
+          ${(v.hinweise || []).map((h) => `<div class="klein">• ${esc(h)}</div>`).join("")}
+          <div style="margin-top:6px"><button id="spja">Als Spur übernehmen</button> <button id="spnein">Abbrechen</button></div></div>`;
+        box.querySelector("#spnein").addEventListener("click", () => this._zeigeTagebuch(s));
+        box.querySelector("#spja").addEventListener("click", async (ev) => {
+          ev.target.disabled = true;
+          ev.target.textContent = "Übernehme …";
+          try {
+            await this._hass.callApi("POST", "langlauf_allgaeu/tagebuch", { aktion: "als_spur", id: eid });
+            await this._ladeDaten?.();
+            box.innerHTML = `<div class="klein" style="margin-top:8px">✅ Übernommen – die Runde gilt jetzt als Verlauf der Loipe.</div>`;
+          } catch (err) {
+            box.innerHTML = `<div class="warn">${esc(err?.body?.message || err.message || err)}</div>`;
+          }
+        });
       } catch (err) {
-        alert(err?.body?.message || err.message || err);
+        box.innerHTML = `<div class="warn">${esc(err?.body?.message || err.message || err)}</div>`;
       }
-      this._zeigeTagebuch(s);
+      b.disabled = false;
+      b.textContent = e?.als_spur ? "📍✓" : "📍";
     }));
     el.querySelectorAll("[data-tbweg]").forEach((b) => b.addEventListener("click", async () => {
       if (!confirm("Diesen Tagebuch-Eintrag löschen?")) return;
@@ -1988,12 +2014,12 @@ class LanglaufTagebuchCard extends HTMLElement {
         </div>
         <div class="fuehrung">${fuehrt ? `🏆 <b style="color:${this._farbe(fuehrt, zwei.indexOf(fuehrt))}">${esc(fuehrt)}</b> führt mit ${zahl(vorsprung)} km Vorsprung` : liste.length ? "🤝 Gleichstand" : "Die Saison wartet noch auf den ersten Schnee ❄️"}</div>
         ${zeilen.map(([titel, wert, fmt]) => {
-          const va = wert(kz[a]), vb = wert(kz[b]), sum = va + vb;
-          const anteil = sum ? (va / sum) * 100 : 50;
+          const va = wert(kz[a]), vb = wert(kz[b]), max = Math.max(va, vb);
+          const wa = max ? (va / max) * 100 : 0, wb = max ? (vb / max) * 100 : 0;
           return `<div class="zeile">
             <div class="wert ${va > vb ? "sieg" : ""}" style="--f:${fa}">${fmt(va)}</div>
             <div class="mitte"><div class="ztitel">${titel}</div>
-              <div class="balken"><div style="width:${anteil}%;background:${fa}${sum ? "" : "55"}"></div><div style="width:${100 - anteil}%;background:${fb}${sum ? "" : "55"}"></div></div></div>
+              <div class="balken"><div class="halb links"><div style="width:${wa}%;background:${fa}"></div></div><div class="halb"><div style="width:${wb}%;background:${fb}"></div></div></div></div>
             <div class="wert rechts ${vb > va ? "sieg" : ""}" style="--f:${fb}">${fmt(vb)}</div>
           </div>`;
         }).join("")}
@@ -2119,8 +2145,10 @@ class LanglaufTagebuchCard extends HTMLElement {
       .wert.rechts { text-align:right; }
       .wert.sieg { font-weight:700; color:var(--f); }
       .ztitel { text-align:center; font-size:.75em; color:var(--secondary-text-color); margin-bottom:2px; }
-      .balken { display:flex; height:8px; border-radius:4px; overflow:hidden; background:var(--divider-color); }
-      .balken div { transition:width .6s; }
+      .balken { display:flex; gap:3px; height:8px; }
+      .balken .halb { flex:1; display:flex; background:var(--divider-color); border-radius:0 4px 4px 0; overflow:hidden; }
+      .balken .halb.links { justify-content:flex-end; border-radius:4px 0 0 4px; }
+      .balken .halb div { height:100%; transition:width .6s; }
       .gemeinsam { text-align:center; margin-top:10px; font-size:.9em; }
       .diagramm { width:100%; height:auto; font-size:11px; fill:var(--secondary-text-color); }
       .legende { display:flex; gap:14px; font-size:.85em; margin-top:4px; flex-wrap:wrap; }

@@ -1473,7 +1473,7 @@ class LanglaufCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 erg[k["name"]] = {"fehler": str(err)}
         return erg
 
-    async def async_eintrag_als_spur(self, eid: str) -> dict:
+    async def async_eintrag_als_spur(self, eid: str, nur_vorschau: bool = False) -> dict:
         """Ausdrücklicher Nutzerwunsch: Aufzeichnung eines Tagebuch-Eintrags als Spur seiner Loipe übernehmen.
 
         Für Uhren-Einträge wird die Original-GPX von intervals.icu geholt (volle Auflösung);
@@ -1518,6 +1518,10 @@ class LanglaufCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             if len(pkt) < 10:
                 raise ValueError("Keine Aufzeichnung vorhanden")
             text = "<gpx><trk><trkseg>" + "".join(f'<trkpt lat="{la}" lon="{lo}"></trkpt>' for la, lo in pkt) + "</trkseg></trk></gpx>"
+        if nur_vorschau:
+            v = await self.async_spur_vorschau(e["loipe"], text)
+            return {**v, "loipe": e["loipe"], "loipe_titel": (self.auswertung["loipen"].get(e["loipe"]) or {}).get("titel"),
+                    "gesamt_c": e.get("c") or []}
         erg = await self.async_spur_speichern(e["loipe"], text, e.get("datei") or "Uhr-Aufzeichnung", e.get("laeufer"),
                                               ins_tagebuch=False)  # steht ja schon im Tagebuch
         e["als_spur"] = dt_util.utcnow().isoformat()
