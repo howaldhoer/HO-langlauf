@@ -861,8 +861,20 @@ class LanglaufKarteCard extends HTMLElement {
     const laenge = (linie) => linie.reduce((s_, p, i) => (i ? s_ + m(linie[i - 1], p) : 0), 0);
     const geschlossen = (r) => r.length > 3 && m(r[0], r[r.length - 1]) < 60;
     const drehen = (r, i) => (geschlossen(r) ? [...r.slice(i, -1), ...r.slice(0, i), r[i]] : r);
-    const aufz = (v.gesamt_c || []).map((p) => [p[0], p[1]]);
-    let route = v.c.map((p) => [p[0], p[1]]);
+    // auf ~5 m verdichten, damit Tipps genau dort greifen, wo getippt wurde
+    const dicht = (linie) => {
+      const erg = [];
+      for (let i = 0; i < linie.length; i++) {
+        if (i) {
+          const a = linie[i - 1], b = linie[i], n = Math.floor(m(a, b) / 5);
+          for (let k = 1; k < n; k++) erg.push([a[0] + ((b[0] - a[0]) * k) / n, a[1] + ((b[1] - a[1]) * k) / n]);
+        }
+        erg.push([linie[i][0], linie[i][1]]);
+      }
+      return erg;
+    };
+    const aufz = dicht((v.gesamt_c || []).map((p) => [p[0], p[1]]));
+    let route = dicht(v.c.map((p) => [p[0], p[1]]));
     const verlauf = [];
     let modus = null, ersterKlick = null, geaendert = false;
     const ebene = this._hervorEbene;
