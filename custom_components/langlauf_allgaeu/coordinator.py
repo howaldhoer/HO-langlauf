@@ -1225,10 +1225,10 @@ class LanglaufCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         l["eigene_felder"] = felder
 
     # ------------------------------------------------------------ eigene Spuren
-    async def async_spur_vorschau(self, lid: str, text: str) -> dict:
+    async def async_spur_vorschau(self, lid: str, text: str, ganz: bool = False) -> dict:
         if lid not in (getattr(self, "auswertung", {}).get("loipen") or {}):
             raise ValueError("Unbekannte Loipe")
-        e = await self.hass.async_add_executor_job(sp.auswerten, text)
+        e = await self.hass.async_add_executor_job(sp.auswerten, text, ganz)
         l = self.auswertung["loipen"][lid]
         if l.get("lat") is not None and l.get("genau") not in ("ortsmitte", None):
             naechst = min(geo.entfernung_km(l["lat"], l["lon"], p[0], p[1]) for p in e["c"])
@@ -1237,8 +1237,8 @@ class LanglaufCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         return e
 
     async def async_spur_speichern(self, lid: str, text: str, dateiname: str | None, laeufer: list | None = None,
-                                   ins_tagebuch: bool = True) -> dict:
-        e = await self.async_spur_vorschau(lid, text)
+                                   ins_tagebuch: bool = True, ganz: bool = False) -> dict:
+        e = await self.async_spur_vorschau(lid, text, ganz)
         e["laeufer"] = [str(n)[:40] for n in (laeufer or [])][:6]
         e.update(hochgeladen=dt_util.utcnow().isoformat(), datei=(dateiname or "")[:120],
                  titel=f"Eigene Spur ({e['km']:.1f} km)".replace(".", ","))
@@ -1473,7 +1473,7 @@ class LanglaufCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 erg[k["name"]] = {"fehler": str(err)}
         return erg
 
-    async def async_eintrag_als_spur(self, eid: str, nur_vorschau: bool = False) -> dict:
+    async def async_eintrag_als_spur(self, eid: str, nur_vorschau: bool = False, linie: list | None = None) -> dict:
         """Ausdrücklicher Nutzerwunsch: Aufzeichnung eines Tagebuch-Eintrags als Spur seiner Loipe übernehmen.
 
         Für Uhren-Einträge wird die Original-GPX von intervals.icu geholt (volle Auflösung);
@@ -1520,10 +1520,26 @@ class LanglaufCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             text = "<gpx><trk><trkseg>" + "".join(f'<trkpt lat="{la}" lon="{lo}"></trkpt>' for la, lo in pkt) + "</trkseg></trk></gpx>"
         if nur_vorschau:
             v = await self.async_spur_vorschau(e["loipe"], text)
+            aufz = await self.hass.async_add_executor_job(sp.aufzeichnung_linie, text)
             return {**v, "loipe": e["loipe"], "loipe_titel": (self.auswertung["loipen"].get(e["loipe"]) or {}).get("titel"),
-                    "gesamt_c": e.get("c") or []}
+                    "gesamt_c": aufz}
+        ganz = False
+        if linie:  # von Hand bearbeitete Linie: so übernehmen, Höhen aus der Aufzeichnung
+            punkte = []
+            for p in linie[:6000]:
+                try:
+                    la, lo = float(p[0]), float(p[1])
+                except (TypeError, ValueError, IndexError):
+                    raise ValueError("Ungültige Linie") from None
+                if not (-90 <= la <= 90 and -180 <= lo <= 180):
+                    raise ValueError("Ungültige Koordinate")
+                punkte.append((round(la, 6), round(lo, 6)))
+            if len(punkte) < 5:
+                raise ValueError("Linie zu kurz")
+            text = await self.hass.async_add_executor_job(sp.gpx_aus_linie, punkte, text)
+            ganz = True
         erg = await self.async_spur_speichern(e["loipe"], text, e.get("datei") or "Uhr-Aufzeichnung", e.get("laeufer"),
-                                              ins_tagebuch=False)  # steht ja schon im Tagebuch
+                                              ins_tagebuch=False, ganz=ganz)  # steht ja schon im Tagebuch
         e["als_spur"] = dt_util.utcnow().isoformat()
         await self._tagebuch_store.async_save(self.tagebuch)
         return {"ok": True, "km": erg.get("km"), "runden": erg.get("runden"), "loipe": e["loipe"]}

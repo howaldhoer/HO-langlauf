@@ -264,8 +264,44 @@ def _profil_aus_gpx(pkt: list) -> dict | None:
     return hh.zusammenfassen([p]) if p else None
 
 
-def auswerten(text: str) -> dict:
-    """Komplette Auswertung: Runden erkennen, eine übernehmen, Kennzahlen."""
+def aufzeichnung_linie(text: str, max_punkte: int = 4000) -> list:
+    """Ganze Aufzeichnung als Linie (3 m vereinfacht) – Vorlage zum Nachzeichnen im Editor."""
+    pkt = _ausduennen(lesen(text)["punkte"])
+    c = _vereinfachen([(p[0], p[1]) for p in pkt], 3)
+    if len(c) > max_punkte:
+        c = _vereinfachen(c, 6)
+    return [(round(p[0], 6), round(p[1], 6)) for p in c[:max_punkte]]
+
+
+def gpx_aus_linie(c: list, vorlage_text: str | None = None) -> str:
+    """GPX aus einer (bearbeiteten) Linie; Höhen vom nächstgelegenen Punkt der Original-Aufzeichnung."""
+    vorlage = []
+    if vorlage_text:
+        try:
+            vorlage = [p for p in lesen(vorlage_text)["punkte"] if p[2] is not None]
+        except ValueError:
+            vorlage = []
+    raster: dict = {}
+    for p in vorlage:
+        raster.setdefault(_zelle(p), []).append(p)
+
+    def hoehe(p):
+        r, c_ = _zelle(p)
+        kand = [q for dr in (-2, -1, 0, 1, 2) for dc in (-2, -1, 0, 1, 2) for q in raster.get((r + dr, c_ + dc), [])]
+        return min(kand, key=lambda q: _m(q, p))[2] if kand else None
+
+    teile = []
+    for la, lo in c:
+        h = hoehe((la, lo)) if raster else None
+        teile.append(f'<trkpt lat="{la}" lon="{lo}">' + (f"<ele>{h:.1f}</ele>" if h is not None else "") + "</trkpt>")
+    return "<gpx><trk><name>Bearbeitete Spur</name><trkseg>" + "".join(teile) + "</trkseg></trk></gpx>"
+
+
+def auswerten(text: str, ganz: bool = False) -> dict:
+    """Komplette Auswertung: Runden erkennen, eine übernehmen, Kennzahlen.
+
+    ganz=True: keine Rundenerkennung – die Linie gilt so, wie sie ist (z. B. von Hand bearbeitet).
+    """
     daten = lesen(text)
     roh = daten["punkte"]
     pkt = _ausduennen(roh)
@@ -273,6 +309,8 @@ def auswerten(text: str) -> dict:
     gesamt = kum[-1]
     if gesamt < 300:
         raise ValueError("Spur ist kürzer als 300 m")
+    if ganz:
+        return _ergebnis(daten, roh, pkt, gesamt, 1, ["Von Hand bearbeitete Spur – so übernommen"])
 
     hinweise = []
     kr = kernrunde(pkt, kum)

@@ -642,6 +642,7 @@ class LanglaufKarteCard extends HTMLElement {
 
   // ------------------------------------------------------------ Datenqualität
   _zeigeQualitaet(liste) {
+    this._spurEdit?.();
     this._ansicht = { art: "qualitaet", liste };
     this._hervorheben(null);
     const L = this._daten.loipen || [];
@@ -716,6 +717,7 @@ class LanglaufKarteCard extends HTMLElement {
 
   // ------------------------------------------------------------ Tagebuch
   async _zeigeTagebuch(saison) {
+    this._spurEdit?.();
     this._ansicht = { art: "tagebuch" };
     this._hervorheben(null);
     const el = this._root.getElementById("seite");
@@ -819,33 +821,7 @@ class LanglaufKarteCard extends HTMLElement {
       const box = el.querySelector("#tbvorschau");
       try {
         const v = await this._hass.callApi("POST", "langlauf_allgaeu/tagebuch", { aktion: "als_spur", id: eid, vorschau: true });
-        this._hervorEbene.clearLayers();
-        const L = this._L;
-        if (v.gesamt_c?.length) L.polyline(v.gesamt_c, { renderer: this._linienRenderer, color: "#8e24aa", weight: 3, opacity: 0.45, dashArray: "4 6", interactive: false }).addTo(this._hervorEbene);
-        L.polyline(v.c, { renderer: this._linienRenderer, color: "#3e2723", weight: 9, opacity: 0.85, interactive: false }).addTo(this._hervorEbene);
-        const runde = L.polyline(v.c, { renderer: this._linienRenderer, color: "#ffd600", weight: 5, opacity: 1, interactive: false }).addTo(this._hervorEbene);
-        L.circleMarker(v.c[0], { radius: 9, color: "#3e2723", weight: 3, fillColor: "#ffd600", fillOpacity: 1 }).bindTooltip("Startpunkt").addTo(this._hervorEbene);
-        this._karteAuf?.();
-        this._karte.fitBounds(runde.getBounds(), { maxZoom: 16, padding: [30, 30] });
-        box.scrollIntoView?.({ behavior: "smooth", block: "nearest" });
-        box.innerHTML = `<div style="margin-top:8px;padding:8px;border:2px solid #ffd600;border-radius:8px">
-          <b>📍 Vorschlag für „${esc(v.loipe_titel || e?.loipe_titel || "die Loipe")}“</b>
-          <div>${String(v.km).replace(".", ",")} km${v.runden > 1 ? ` · aus ${v.runden} Runden` : ""}${v.hoehe ? ` · ${esc(PROFIL[v.hoehe.stufe] ? profilText(v.hoehe) : "")}` : ""}</div>
-          <div class="klein">Gold = übernommene Runde mit Startpunkt, lila gestrichelt = ganze Aufzeichnung.</div>
-          ${(v.hinweise || []).map((h) => `<div class="klein">• ${esc(h)}</div>`).join("")}
-          <div style="margin-top:6px"><button id="spja">Als Spur übernehmen</button> <button id="spnein">Abbrechen</button></div></div>`;
-        box.querySelector("#spnein").addEventListener("click", () => this._zeigeTagebuch(s));
-        box.querySelector("#spja").addEventListener("click", async (ev) => {
-          ev.target.disabled = true;
-          ev.target.textContent = "Übernehme …";
-          try {
-            await this._hass.callApi("POST", "langlauf_allgaeu/tagebuch", { aktion: "als_spur", id: eid });
-            await this._ladeDaten?.();
-            box.innerHTML = `<div class="klein" style="margin-top:8px">✅ Übernommen – die Runde gilt jetzt als Verlauf der Loipe.</div>`;
-          } catch (err) {
-            box.innerHTML = `<div class="warn">${esc(err?.body?.message || err.message || err)}</div>`;
-          }
-        });
+        this._spurEditor(eid, v, e, box, s);
       } catch (err) {
         box.innerHTML = `<div class="warn">${esc(err?.body?.message || err.message || err)}</div>`;
       }
@@ -865,6 +841,188 @@ class LanglaufKarteCard extends HTMLElement {
     if (!r.c?.length) return;
     const poly = this._L.polyline(r.c, { renderer: this._linienRenderer, color: "#8e24aa", weight: 5, opacity: 0.9, interactive: false }).addTo(this._hervorEbene);
     this._karte.fitBounds(poly.getBounds(), { maxZoom: 15, padding: [30, 30] });
+  }
+
+  // ------------------------------------------------ Spur-Editor (Vorschlag aus Tagebuch-Eintrag)
+  _spurEditor(eid, v, eintrag, box, saison) {
+    const L = this._L, karte = this._karte;
+    const m = (a, b) => {
+      const k = Math.cos((a[0] * Math.PI) / 180);
+      return Math.hypot((a[0] - b[0]) * 111320, (a[1] - b[1]) * 111320 * k);
+    };
+    const naechst = (linie, p) => {
+      let bi = 0, bd = Infinity;
+      linie.forEach((q, i) => {
+        const d = m(q, p);
+        if (d < bd) (bd = d), (bi = i);
+      });
+      return [bi, bd];
+    };
+    const laenge = (linie) => linie.reduce((s_, p, i) => (i ? s_ + m(linie[i - 1], p) : 0), 0);
+    const geschlossen = (r) => r.length > 3 && m(r[0], r[r.length - 1]) < 60;
+    const drehen = (r, i) => (geschlossen(r) ? [...r.slice(i, -1), ...r.slice(0, i), r[i]] : r);
+    const aufz = (v.gesamt_c || []).map((p) => [p[0], p[1]]);
+    let route = v.c.map((p) => [p[0], p[1]]);
+    const verlauf = [];
+    let modus = null, ersterKlick = null, geaendert = false;
+    const ebene = this._hervorEbene;
+
+    const zeichnen = () => {
+      ebene.clearLayers();
+      if (aufz.length) L.polyline(aufz, { renderer: this._linienRenderer, color: "#8e24aa", weight: modus === "plus" ? 5 : 3, opacity: modus === "plus" ? 0.8 : 0.45, dashArray: "4 6", interactive: false }).addTo(ebene);
+      L.polyline(route, { renderer: this._linienRenderer, color: "#3e2723", weight: 9, opacity: 0.85, interactive: false }).addTo(ebene);
+      L.polyline(route, { renderer: this._linienRenderer, color: modus === "minus" ? "#ff8f00" : "#ffd600", weight: 5, opacity: 1, interactive: false }).addTo(ebene);
+      if (ersterKlick) L.circleMarker(ersterKlick.p, { radius: 7, color: "#3e2723", weight: 2, fillColor: "#ffffff", fillOpacity: 1 }).addTo(ebene);
+      const start = L.marker(route[0], {
+        draggable: true,
+        icon: L.divIcon({ className: "", html: `<div style="width:20px;height:20px;border-radius:50%;background:#ffd600;border:3px solid #3e2723;box-shadow:0 1px 4px rgba(0,0,0,.5)"></div>`, iconSize: [26, 26], iconAnchor: [13, 13] }),
+      }).bindTooltip("Startpunkt – zum Verschieben ziehen").addTo(ebene);
+      start.on("dragend", () => {
+        const ll = start.getLatLng();
+        const [i] = naechst(route, [ll.lat, ll.lng]);
+        verlauf.push(route);
+        route = geschlossen(route) ? drehen(route, i) : route.slice(i);
+        geaendert = true;
+        zeichnen();
+        info();
+      });
+    };
+    const info = (meldung) => {
+      const km = (laenge(route) / 1000).toFixed(2).replace(".", ",");
+      box.querySelector("#spinfo").innerHTML = `${km} km${geschlossen(route) ? " · Runde" : " · Strecke"}${geaendert ? " · <b>von Hand bearbeitet</b>" : v.runden > 1 ? ` · aus ${v.runden} Runden` : ""}`;
+      box.querySelector("#spmeld").innerHTML = meldung ? esc(meldung) : modus === "plus"
+        ? (ersterKlick ? "Jetzt das Ende des Stücks auf der lila Aufzeichnung antippen." : "Anfang des Stücks auf der lila Aufzeichnung antippen.")
+        : modus === "minus" ? (ersterKlick ? "Jetzt das Ende des zu entfernenden Stücks auf der Route antippen." : "Anfang des zu entfernenden Stücks auf der goldenen Route antippen.") : "";
+      box.querySelector("#spzurueck").disabled = !verlauf.length;
+      box.querySelectorAll("[data-spmodus]").forEach((k) => k.classList.toggle("aktiv", k.dataset.spmodus === modus));
+    };
+    // kürzeren Bogen zwischen i und j (Indizes in route) liefern: [von, bis] in einer gedrehten Kopie
+    const bogen = (r, i, j) => {
+      if (!geschlossen(r)) return { r, a: Math.min(i, j), b: Math.max(i, j) };
+      const g = drehen(r, i);
+      const n = r.length - 1;
+      const jj = (j - i + n) % n;
+      const vorne = laenge(g.slice(0, jj + 1)), hinten = laenge(g) - vorne;
+      return vorne <= hinten ? { r: g, a: 0, b: jj } : { r: drehen(r, j), a: 0, b: (i - j + n) % n };
+    };
+    const klick = (ev) => {
+      const p = [ev.latlng.lat, ev.latlng.lng];
+      if (modus === "plus") {
+        const [ia, da] = naechst(aufz, p);
+        if (da > 40) return info("Bitte direkt auf die lila Aufzeichnung tippen.");
+        if (!ersterKlick) {
+          ersterKlick = { i: ia, p: aufz[ia] };
+          zeichnen();
+          return info();
+        }
+        const i0 = ersterKlick.i, i1 = ia;
+        ersterKlick = null;
+        if (Math.abs(i1 - i0) < 2) return (zeichnen(), info("Das Stück ist zu kurz."));
+        let stueck = aufz.slice(Math.min(i0, i1), Math.max(i0, i1) + 1);
+        if (i1 < i0) stueck = stueck.reverse(); // in Tipp-Richtung
+        const [ra, dA] = naechst(route, stueck[0]);
+        const [rb, dB] = naechst(route, stueck[stueck.length - 1]);
+        const NAH = 30;
+        verlauf.push(route);
+        if (dA <= NAH && dB <= NAH) {
+          if (ra === rb || m(route[ra], route[rb]) < 25) {
+            // Schleife: an der Stelle einfügen
+            route = [...route.slice(0, ra + 1), ...stueck, ...route.slice(ra + 1)];
+          } else {
+            const { r, a, b } = bogen(route, ra, rb);
+            const start = r[a], ende = r[b];
+            const s2 = m(stueck[0], start) <= m(stueck[0], ende) ? stueck : [...stueck].reverse();
+            route = [...r.slice(0, a + 1), ...s2, ...r.slice(b)];
+          }
+        } else if (dA <= NAH || dB <= NAH) {
+          // Zustieg: Stück endet auf der Route, Start rückt an das freie Ende
+          const s2 = dB <= NAH ? stueck : [...stueck].reverse();
+          const [rj] = naechst(route, s2[s2.length - 1]);
+          const basis = geschlossen(route) ? drehen(route, rj) : route.slice(rj);
+          route = [...s2, ...basis];
+        } else {
+          verlauf.pop();
+          zeichnen();
+          return info("Mindestens ein Ende des Stücks muss an der goldenen Route liegen.");
+        }
+        geaendert = true;
+      } else if (modus === "minus") {
+        const [ir, dr] = naechst(route, p);
+        if (dr > 40) return info("Bitte direkt auf die goldene Route tippen.");
+        if (!ersterKlick) {
+          ersterKlick = { i: ir, p: route[ir] };
+          zeichnen();
+          return info();
+        }
+        const i0 = ersterKlick.i;
+        ersterKlick = null;
+        if (Math.abs(ir - i0) < 1) return (zeichnen(), info());
+        verlauf.push(route);
+        const { r, a, b } = bogen(route, i0, ir);
+        route = [...r.slice(0, a + 1), ...r.slice(b)];
+        geaendert = true;
+      } else return;
+      zeichnen();
+      info();
+    };
+    const aufraeumen = () => {
+      karte.off("click", klick);
+      this._spurEdit = null;
+    };
+    this._spurEdit?.();
+    this._spurEdit = aufraeumen;
+    karte.on("click", klick);
+
+    this._karteAuf?.();
+    zeichnen();
+    karte.fitBounds(L.polyline(aufz.length ? aufz : route).getBounds(), { maxZoom: 17, padding: [30, 30] });
+    box.scrollIntoView?.({ behavior: "smooth", block: "nearest" });
+    box.innerHTML = `<div style="margin-top:8px;padding:8px;border:2px solid #ffd600;border-radius:8px">
+      <b>📍 Vorschlag für „${esc(v.loipe_titel || eintrag?.loipe_titel || "die Loipe")}“</b>
+      <div id="spinfo"></div>
+      <div class="klein">Gold = Route mit Startpunkt (Punkt ziehen zum Verschieben) · lila gestrichelt = ganze Aufzeichnung.</div>
+      ${(v.hinweise || []).map((h) => `<div class="klein">• ${esc(h)}</div>`).join("")}
+      <div style="margin-top:6px;display:flex;flex-wrap:wrap;gap:4px">
+        <button data-spmodus="plus" title="Stück aus der Aufzeichnung zur Route hinzufügen">✏️ Stück hinzufügen</button>
+        <button data-spmodus="minus" title="Stück aus der Route entfernen">🧽 Stück entfernen</button>
+        <button id="spzurueck" title="Letzten Schritt rückgängig">↶ Zurück</button>
+      </div>
+      <div id="spmeld" class="klein" style="color:#ff8f00;min-height:1.2em;margin-top:4px"></div>
+      <div style="margin-top:6px"><button id="spja">Als Spur übernehmen</button> <button id="spnein">Abbrechen</button></div>
+      <style>[data-spmodus].aktiv { background:#ffd600; color:#222; border-color:#3e2723; }</style></div>`;
+    box.querySelectorAll("[data-spmodus]").forEach((k) => k.addEventListener("click", () => {
+      modus = modus === k.dataset.spmodus ? null : k.dataset.spmodus;
+      ersterKlick = null;
+      zeichnen();
+      info();
+    }));
+    box.querySelector("#spzurueck").addEventListener("click", () => {
+      if (!verlauf.length) return;
+      route = verlauf.pop();
+      ersterKlick = null;
+      geaendert = verlauf.length > 0;
+      zeichnen();
+      info();
+    });
+    box.querySelector("#spnein").addEventListener("click", () => {
+      aufraeumen();
+      this._zeigeTagebuch(saison);
+    });
+    box.querySelector("#spja").addEventListener("click", async (ev) => {
+      ev.target.disabled = true;
+      ev.target.textContent = "Übernehme …";
+      try {
+        await this._hass.callApi("POST", "langlauf_allgaeu/tagebuch", geaendert ? { aktion: "als_spur", id: eid, c: route } : { aktion: "als_spur", id: eid });
+        aufraeumen();
+        await this._ladeDaten?.();
+        box.innerHTML = `<div class="klein" style="margin-top:8px">✅ Übernommen – die Route gilt jetzt als Verlauf der Loipe.</div>`;
+      } catch (err) {
+        ev.target.disabled = false;
+        ev.target.textContent = "Als Spur übernehmen";
+        info(err?.body?.message || err.message || err);
+      }
+    });
+    info();
   }
 
   async _tbDateien(dateien) {
@@ -1226,6 +1384,7 @@ class LanglaufKarteCard extends HTMLElement {
   // Antippen auf der Karte: normal direkt Details; im Vollbild erst ein kleines Info-Fenster,
   // dessen Klick das Vollbild beendet und die Details unten zeigt
   _antippen(lid, zoomen, latlng) {
+    if (this._spurEdit) return; // Spur-Editor offen: Klicks gehören dem Editor (Kartenklick wird dort verarbeitet)
     const l = this._loipen[lid];
     if (!l) return;
     if (!this._root.querySelector("ha-card.vollbild")) return this._zeigeLoipe(lid, zoomen);
@@ -1560,6 +1719,7 @@ class LanglaufKarteCard extends HTMLElement {
   }
 
   _zeigeListe() {
+    this._spurEdit?.();
     this._ansicht = { art: "liste" };
     this._hervorheben(null);
     const nachGebiet = {};
@@ -1727,6 +1887,7 @@ class LanglaufKarteCard extends HTMLElement {
   }
 
   _zeigeLoipe(lid, zoomen) {
+    this._spurEdit?.();
     const l = this._loipen[lid];
     if (!l) return;
     if (zoomen) this._karteAuf();
@@ -1813,6 +1974,7 @@ class LanglaufKarteCard extends HTMLElement {
   }
 
   _zeigeGebiet(gk, zoomen) {
+    this._spurEdit?.();
     if (zoomen) this._karteAuf();
     const g = this._daten.gebiete[gk];
     if (!g) return;
